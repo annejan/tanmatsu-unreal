@@ -99,6 +99,8 @@ static void FindPanelBuffers()
 
 long long BadgeInstructions() { return esp_timer_get_time(); } // Microseconds here
 
+bool BadgeKeepSettings() { return Playing; }
+
 void BadgeHeap(const char* where)
 {
 	tpk_sdlog_printf("UE heap %s at %lld ms: PSRAM %u free, least %u; internal %u free\n", where, esp_timer_get_time() / 1000,
@@ -242,7 +244,7 @@ static int Run(const char* folder, const char* map)
 			// A script error costs an exception, 100 ms and more: show the first ones, count all
 			static int lines;
 			if (line.Text.find("rror") != std::string::npos) { ScriptErrors++; lines = 8; }
-			if (line.Text.find("Missing game file") != std::string::npos || line.Text.find("could not load") != std::string::npos)
+			if (line.Text.find("Missing game file") != std::string::npos || line.Text.find("could not load") != std::string::npos || line.Text.find("Saved game") != std::string::npos || line.Text.find("Saving error") != std::string::npos)
 			{
 				tpk_sdlog_printf("UE log %s: %s\n", line.Source.c_str(), line.Text.c_str());
 				return;
