@@ -24,6 +24,18 @@ Ways back to the launcher: the end of the tour; a timer from the first moment
 out); a task for a hang of the engine; a flag kept over a restart, so that a
 run after a crash, stall or watchdog leaves and does not test again.
 
+## Towards a playable game
+
+The app repository waits until the game is fully playable (the human, 2026-12-17).
+
+- Done on the PC, with scripted keys (`BADGE_KEYS`, badge/Main.cpp): the menu with its pointer, New Game, the first
+  level (Vortex2), walking, turning, collision.
+- Version 26, badge: without `run.txt`, or with `play` in it, the app is the game. It starts and runs; keys not tried yet.
+- Keys: `Engine::LoadKeybindings` sets them once (marker `[Tanmatsu] Keys` in the user settings). In a menu the arrow
+  keys move the pointer and Enter clicks (badge/Platform.cpp).
+- To do: saving (light maps and other data that this build drops are missing for the save file), settings kept after
+  quitting, sound, music, level changes, long play and its memory, the 27 s load, a screen when there is no game data.
+
 ## Badge results (2026-12-17, DmDeathFan, 400x240, nobody at the badge)
 
 The tour: 16 places, 24 frames each, a full turn on each place. Averages per

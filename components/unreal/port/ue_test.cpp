@@ -49,7 +49,7 @@ namespace
 	uint16_t* Pictures[2];
 	uint32_t PresentUs;
 	int ScriptErrors;
-	bool Flyby, FlybyDone;
+	bool Playing, Flyby, FlybyDone;
 	uintptr_t PanelBuffers[2];
 	size_t PanelBytes;
 	std::atomic<uint32_t> SyncUs, SyncsSkipped;
@@ -107,7 +107,7 @@ void BadgeHeap(const char* where)
 
 void BadgeCamera()
 {
-	if (Flyby) return; // The level moves the camera
+	if (Playing || Flyby) return; // The player or the level moves the camera
 	static std::vector<vec3> spots;
 	if (spots.empty())
 		for (UActor* a : engine->Level->Actors)
@@ -132,6 +132,23 @@ bool BadgeFrame(long long tick, long long draw)
 	if (Times && ue_frames < MaxFrames)
 		Times[ue_frames] = { wall, (uint32_t)tick, (uint32_t)draw, (uint32_t)drawn.RasterTime, (uint32_t)drawn.WaitTime, (uint32_t)drawn.LoadTime, PresentUs, (uint32_t)drawn.Pixels,
 			(uint16_t)drawn.Surfaces, (uint16_t)drawn.MeshPolys, (uint16_t)drawn.Loads, (uint16_t)(drawn.BytesRead / 1024) };
+
+	if (Playing)
+	{
+		static int64_t second;
+		static unsigned frames;
+		ue_frames = ue_frames + 1;
+		tpk_crashlog_progress();
+		if (ue_frames % 16 == 0) vTaskDelay(1); // The idle task of this core
+		if (now - second >= 10000000)
+		{
+			if (second) tpk_sdlog_printf("UE play: %.1f frames a second, tick %.1f ms, draw %.1f ms, PSRAM %u free, least %u\n", (ue_frames - frames) * 1e6 / (now - second),
+				tick / 1e3, draw / 1e3, (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM), (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_SPIRAM));
+			second = now;
+			frames = ue_frames;
+		}
+		return !ue_leaving;
+	}
 
 	if (ue_frames % 96 == 5)
 	{
@@ -195,14 +212,11 @@ static void Report()
 }
 
 
-extern "C" int ue_speed_test(const char* folder, const char* map, int seconds)
+static int Run(const char* folder, const char* map)
 {
 	Folder = folder;
-	Flyby = strcasecmp(map, "Unreal") == 0;
-	SecondsUs = (int64_t)seconds * 1000000;
-	Times = (FrameTime*)heap_caps_calloc(MaxFrames, sizeof(FrameTime), MALLOC_CAP_SPIRAM);
 	for (uint16_t*& p : Pictures) p = tpk_display_alloc_buffer(400, 240);
-	if (!Times || !Pictures[0] || !Pictures[1] || tpk_display_init(400, 240) != ESP_OK) { tpk_sdlog_printf("UE no memory for the test\n"); return 1; }
+	if ((!Times && !Playing) || !Pictures[0] || !Pictures[1] || tpk_display_init(400, 240) != ESP_OK) { tpk_sdlog_printf("UE no memory for the test\n"); return 1; }
 	FindPanelBuffers();
 	setenv("HOME", folder, 1);
 	SoftRenderDevice::SecondCore = true;
@@ -226,7 +240,7 @@ extern "C" int ue_speed_test(const char* folder, const char* map, int seconds)
 			if (lines > 0 && ScriptErrors <= 12) { lines--; tpk_sdlog_printf("UE log %s: %s\n", line.Source.c_str(), line.Text.c_str()); }
 		});
 		Array<std::string> args;
-		args.push_back(std::string("--url=") + map);
+		if (*map) args.push_back(std::string("--url=") + map);
 		static CommandLine cmd(args);
 		commandline = &cmd;
 		LauncherSettings::Get().Games.SearchList.push_back(folder);
@@ -236,10 +250,25 @@ extern "C" int ue_speed_test(const char* folder, const char* map, int seconds)
 		Engine* e = new Engine(GameFolderSelection::GetLaunchInfo(0));
 		e->Run();
 	}
-	catch (const std::exception& e) { tpk_sdlog_printf("UE EXCEPTION %s\n", e.what()); Report(); return 1; }
-	catch (...) { tpk_sdlog_printf("UE EXCEPTION of an unknown type\n"); Report(); return 1; }
-	Report();
+	catch (const std::exception& e) { tpk_sdlog_printf("UE EXCEPTION %s\n", e.what()); if (!Playing) Report(); return 1; }
+	catch (...) { tpk_sdlog_printf("UE EXCEPTION of an unknown type\n"); if (!Playing) Report(); return 1; }
+	if (!Playing) Report();
 	tpk_sdlog_printf("UE script errors: %d\n", ScriptErrors);
 	BadgeHeap("end");
 	return 0;
+}
+
+extern "C" int ue_speed_test(const char* folder, const char* map, int seconds)
+{
+	Flyby = strcasecmp(map, "Unreal") == 0;
+	SecondsUs = (int64_t)seconds * 1000000;
+	Times = (FrameTime*)heap_caps_calloc(MaxFrames, sizeof(FrameTime), MALLOC_CAP_SPIRAM);
+	return Run(folder, map);
+}
+
+extern "C" int ue_play(const char* folder, const char* map)
+{
+	Playing = true;
+	ue_input_start();
+	return Run(folder, map);
 }

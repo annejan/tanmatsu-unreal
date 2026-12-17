@@ -8,13 +8,13 @@ string(REGEX MATCHALL "SurrealEngine/[A-Za-z0-9_/]+\\.cpp" SOURCES "${LIST_TEXT}
 list(FILTER SOURCES EXCLUDE REGEX "/(RenderDevice|Audio|Video|UI|Editor|Commandlet|Compiler)/|GameWindow|LauncherSettings|App\\.cpp|/Main[A-Z]|CrashReporter")
 list(TRANSFORM SOURCES PREPEND ${ROOT}/)
 idf_component_register(
-	SRCS port/ue_test.cpp port/ue_libc.c
+	SRCS port/ue_test.cpp port/ue_input.cpp port/ue_libc.c
 		${ROOT}/badge/Platform.cpp ${ROOT}/badge/SoftRenderDevice.cpp ${ROOT}/badge/SimdRow.cpp ${ROOT}/badge/SimdRow.S ${ROOT}/badge/SimdWater.cpp ${ROOT}/badge/SimdWater.S ${ROOT}/badge/MaskClipper.cpp ${ROOT}/badge/DrawQueue.cpp ${ROOT}/badge/MipCache.cpp ${SOURCES}
 		${ROOT}/Thirdparty/MurmurHash3/MurmurHash3.cpp ${ROOT}/Thirdparty/miniz/miniz.c
 		${ROOT}/Thirdparty/kissfft/kiss_fft.c ${ROOT}/Thirdparty/kissfft/kiss_fftr.c
 	INCLUDE_DIRS port
 	PRIV_INCLUDE_DIRS ${ROOT}/badge/shim ${ROOT}/badge ${ROOT}/SurrealEngine ${ROOT}/Thirdparty ${ROOT}/Thirdparty/miniz
-	PRIV_REQUIRES esp_mm esp_lcd badge-bsp esp_timer heap lwip pthread fatfs tpk_display tpk_sdlog tpk_crashlog tpk_profiler
+	PRIV_REQUIRES esp_mm esp_lcd badge-bsp esp_timer heap lwip pthread fatfs tpk_display tpk_badge_hid tpk_sdlog tpk_crashlog tpk_profiler
 	LDFRAGMENTS linker.lf
 )
 target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=esp_cache_msync")

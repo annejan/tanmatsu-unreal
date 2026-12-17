@@ -1,12 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Anne Jan Brouwer
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Unreal on the Tanmatsu: for now a speed test that needs nobody. It loads a
-// map, flies through it, writes the times to /sd/unreal and goes back to the
-// launcher. A task of its own takes the badge back to the launcher when the
+// Unreal on the Tanmatsu: the game, or a speed test that needs nobody. The
+// test loads a map, flies through it, writes the times to /sd/unreal and goes
+// back to the launcher. A task of its own takes the badge back to the launcher when the
 // engine hangs, and a crash is reported by the next start, which then leaves.
 //
-// /sd/unreal/run.txt (optional): line 1 the map, line 2 the seconds.
+// /sd/unreal/run.txt (optional): for the test, line 1 the map, line 2 the
+// seconds. Without the file, or with "play" on line 1, it is the game; line 2
+// can then hold a map to start on.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -36,7 +38,8 @@ static char const TAG[] = "unreal";
 #define ENGINE_STACK (512 * 1024)
 #define LOAD_SECONDS 240  // the longest start and load before we give up
 
-static char map[64]  = "Unreal";  // the castle flyby
+static char map[64]  = "";  // none: the game's own start, the castle
+static bool playing  = true;
 static int  seconds  = 120;  // one flyby is 52 s, a tour of other maps 384 frames
 static bool profiling;
 volatile bool ue_leaving;
@@ -60,7 +63,7 @@ static void exit_in(int secs) {
     esp_timer_start_once(exit_timer, secs * 1000000LL);
 }
 
-static void leave(const char* why) {
+void ue_leave(const char* why) {
     if (ue_leaving) {
         vTaskDelay(portMAX_DELAY);
     }
@@ -76,6 +79,7 @@ static void leave(const char* why) {
     vTaskDelay(pdMS_TO_TICKS(200));
     // Last: a restart while the PPA works hangs the badge (tanmatsu-halflife build 35)
     tpk_display_present_wait_ms(500);
+    ue_input_stop();
     run_magic = 0;
     bsp_device_restart_to_launcher();
     vTaskDelay(portMAX_DELAY);
@@ -83,7 +87,7 @@ static void leave(const char* why) {
 
 void __wrap_exit(int status) {
     ESP_LOGI(TAG, "exit(%d)", status);
-    leave("the engine quit");
+    ue_leave("the engine quit");
     for (;;) {
     }
 }
@@ -91,18 +95,18 @@ void __wrap_exit(int status) {
 // Leaves even when the engine hangs: above its priority, on the other core.
 static void guard_task(void* arg) {
     vTaskDelay(pdMS_TO_TICKS((LOAD_SECONDS + seconds) * 1000));
-    leave("time is up, the engine hangs or is too slow");
+    ue_leave("time is up, the engine hangs or is too slow");
 }
 
 static void engine_task(void* arg) {
     if (profiling && !ue_profile_drawing) {
         tpk_profiler_start(xTaskGetCurrentTaskHandle(), 0);
     }
-    const int rc = ue_speed_test(DATA_DIR, map, seconds);
+    const int rc = playing ? ue_play(DATA_DIR, map) : ue_speed_test(DATA_DIR, map, seconds);
     if (profiling) {
         tpk_profiler_stop(DATA_DIR "/profile.bin");
     }
-    leave(rc == 0 ? "test complete" : "test failed");
+    ue_leave(playing ? (rc == 0 ? "the player quit" : "the game failed") : rc == 0 ? "test complete" : "test failed");
 }
 
 void app_main(void) {
@@ -150,7 +154,7 @@ void app_main(void) {
     tpk_crashlog_report_stall();
     tpk_sdlog_flush();
     if (crashed || unfinished) {
-        leave("the last run crashed or hung, see above");
+        ue_leave("the last run crashed or hung, see above");
     }
 
     FILE* f = fopen(DATA_DIR "/run.txt", "r");
@@ -158,11 +162,15 @@ void app_main(void) {
         char line[64];
         if (fgets(line, sizeof(line), f) != NULL) {
             line[strcspn(line, " \r\n")] = '\0';
-            if (line[0] != '\0') {
-                strcpy(map, line);
+            playing                     = strcmp(line, "play") == 0;
+            if (!playing) {
+                strcpy(map, line[0] != '\0' ? line : "Unreal");
             }
         }
-        if (fgets(line, sizeof(line), f) != NULL && atoi(line) >= 5 && atoi(line) <= 600) {
+        if (fgets(line, sizeof(line), f) != NULL && playing) {
+            line[strcspn(line, " \r\n")] = '\0';
+            strcpy(map, line);
+        } else if (!playing && atoi(line) >= 5 && atoi(line) <= 600) {
             seconds = atoi(line);
         }
         if (fgets(line, sizeof(line), f) != NULL) {
@@ -171,18 +179,22 @@ void app_main(void) {
         }
         fclose(f);
     }
-    ESP_LOGI(TAG, "AUTORUN start: %s, %d s; PSRAM %u free (largest %u), internal %u free", map, seconds,
+    ESP_LOGI(TAG, "%s start: %s, %d s; PSRAM %u free (largest %u), internal %u free", playing ? "PLAY" : "AUTORUN", map, seconds,
              (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
              (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM),
              (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
     tpk_sdlog_flush();
 
     run_magic = RUN_MAGIC;
-    exit_in(LOAD_SECONDS + seconds + 30);
-    xTaskCreatePinnedToCore(guard_task, "ue-guard", 4096, NULL, 10, NULL, 1);
+    if (playing) {
+        esp_timer_stop(exit_timer);
+    } else {
+        exit_in(LOAD_SECONDS + seconds + 30);
+        xTaskCreatePinnedToCore(guard_task, "ue-guard", 4096, NULL, 10, NULL, 1);
+    }
     tpk_crashlog_watch();
     if (xTaskCreatePinnedToCoreWithCaps(engine_task, "ue-engine", ENGINE_STACK, NULL, 5, NULL, 0,
                                         MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) != pdPASS) {
-        leave("no memory for the engine task");
+        ue_leave("no memory for the engine task");
     }
 }

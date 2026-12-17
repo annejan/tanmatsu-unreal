@@ -8,6 +8,13 @@ extern "C" {
 /// Run the speed test: load `map`, fly through it for `seconds`, write the
 /// frame times and pictures to `folder`. Returns 0 when all went well.
 int ue_speed_test(const char* folder, const char* map, int seconds);
+/// Play the game: from `map`, or from the game's own start when it is empty. Returns when the player quits.
+int ue_play(const char* folder, const char* map);
+/// Keys and mouse, from ue_input.cpp.
+void ue_input_start(void);
+void ue_input_stop(void);
+/// Back to the launcher, from any task (main.c).
+void ue_leave(const char* why);
 /// Profile the second core, which draws, from the first frame on.
 extern bool ue_profile_drawing;
 /// Frames made since the start.
