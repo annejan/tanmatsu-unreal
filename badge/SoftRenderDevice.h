@@ -115,7 +115,7 @@ private:
 	int Clip(Vert* v, int n, int attrs);
 	void Raster(const Vert* v, int n, Shade& s);
 	bool SetLinear(Linear* g, const vec4& plane) const;
-	void TranslucentRow(const Shade& s, int y, int x0, int x1);
+	template<bool WithFog> void TranslucentRow(const Shade& s, int y, int x0, int x1);
 	void Row(const Shade& s, int y, int x0, int x1);
 	template<bool WithFog> void NearestRow(const Shade& s, int y, int x0, int x1);
 	Sampler PickMip(const Shade& s, float yc, int x0, int x1) const;

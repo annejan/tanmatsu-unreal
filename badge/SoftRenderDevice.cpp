@@ -418,7 +418,7 @@ template<bool WithFog> void SoftRenderDevice::NearestRow(const Shade& s, int y, 
 }
 
 // A translucent palette texture, unlit or with a lightmap: the clouds of the sky, water, light beams
-void SoftRenderDevice::TranslucentRow(const Shade& s, int y, int x0, int x1)
+template<bool WithFog> void SoftRenderDevice::TranslucentRow(const Shade& s, int y, int x0, int x1)
 {
 	const float yc = y + 0.5f;
 	const Sampler t = PickMip(s, yc, x0, x1);
@@ -429,28 +429,36 @@ void SoftRenderDevice::TranslucentRow(const Shade& s, int y, int x0, int x1)
 	const TextureColor* const palette = t.Palette;
 	const unsigned umask = t.UMask, vmask = t.VMask, ushift = t.UShift;
 	const float xc = x0 + 0.5f;
-	const int attrs = light ? 5 : 3;
-	float value[5], step[5];
+	const int attrs = WithFog ? 7 : light ? 5 : 3;
+	float value[7], step[7];
 	for (int i = 0; i < attrs; i++)
 	{
 		value[i] = s.G[i].At + s.G[i].Y * yc + s.G[i].X * xc;
 		step[i] = s.G[i].X;
 	}
-	struct Point { int U, V, Z, R, G, B; };
+	struct Point { int U, V, Z, R, G, B, FogR, FogG, FogB; };
 	auto point = [&](Point& p) __attribute__((always_inline))
 	{
 		const float iz = std::min(std::max(value[0], 1e-6f), 1.0f), z = 1.0f / iz;
 		p.Z = (int)(iz * (DepthScale * 256.0f));
 		p.U = wrapToInt(value[1] * z * mu);
 		p.V = wrapToInt(value[2] * z * mv);
-		p.R = p.G = p.B = 65536;
+		uint32_t r = 32768, g = 32768, b = 32768;
 		if (light)
 		{
 			uint32_t rb, ag;
 			SampleMap(*light, value[3] * z, value[4] * z, rb, ag);
-			const uint32_t r = rb >> 16, g = ag & 0xffff, b = rb & 0xffff;
-			p.R = (int)(r * 2 + (r >> 7)) + 64; p.G = (int)(g * 2 + (g >> 7)) + 64; p.B = (int)(b * 2 + (b >> 7)) + 64;
+			r = rb >> 16; g = ag & 0xffff; b = rb & 0xffff;
 		}
+		if (WithFog)
+		{
+			uint32_t rb, ag;
+			SampleMap(s.Fog->Mips[0], value[5] * z, value[6] * z, rb, ag);
+			p.FogR = (rb >> 16) + 64; p.FogG = (ag & 0xffff) + 64; p.FogB = (rb & 0xffff) + 64;
+			const uint32_t through = 256 - (ag >> 24);
+			r = (r * through) >> 8; g = (g * through) >> 8; b = (b * through) >> 8;
+		}
+		p.R = (int)(r * 2 + (r >> 7)) + 64; p.G = (int)(g * 2 + (g >> 7)) + 64; p.B = (int)(b * 2 + (b >> 7)) + 64;
 	};
 	Point a, e;
 	point(a);
@@ -466,12 +474,15 @@ void SoftRenderDevice::TranslucentRow(const Shade& s, int y, int x0, int x1)
 		point(e);
 		const int du = divide(e.U - a.U, len), dv = divide(e.V - a.V, len), dz = divide(e.Z - a.Z, len);
 		const int dr = divide(e.R - a.R, len), dg = divide(e.G - a.G, len), db = divide(e.B - a.B, len);
+		const int dfr = WithFog ? divide(e.FogR - a.FogR, len) : 0, dfg = WithFog ? divide(e.FogG - a.FogG, len) : 0, dfb = WithFog ? divide(e.FogB - a.FogB, len) : 0;
 		for (uint16_t* end = color + len; color != end; color++, zb++)
 		{
 			if ((a.Z >> 8) + 2 >= *zb)
 			{
 				const TextureColor p = palette[data[(((a.V >> 16) & vmask) << ushift) + ((a.U >> 16) & umask)]];
-				const int r = std::min((p.R * (a.R >> 8)) >> 8, 255), g = std::min((p.G * (a.G >> 8)) >> 8, 255), b = std::min((p.B * (a.B >> 8)) >> 8, 255);
+				int r = p.R * (a.R >> 8), g = p.G * (a.G >> 8), b = p.B * (a.B >> 8);
+				if (WithFog) { r += a.FogR; g += a.FogG; b += a.FogB; }
+				r = std::min(r >> 8, 255); g = std::min(g >> 8, 255); b = std::min(b >> 8, 255);
 				if (r | g | b)
 				{
 					const int d = *color, r0 = (d >> 8) & 0xf8, g0 = (d >> 3) & 0xfc, b0 = (d << 3) & 0xf8;
@@ -480,6 +491,7 @@ void SoftRenderDevice::TranslucentRow(const Shade& s, int y, int x0, int x1)
 			}
 			a.U += du; a.V += dv; a.Z += dz;
 			a.R += dr; a.G += dg; a.B += db;
+			if (WithFog) { a.FogR += dfr; a.FogG += dfg; a.FogB += dfb; }
 		}
 		a = e;
 	}
@@ -749,8 +761,11 @@ void SoftRenderDevice::DoSurface(const SurfaceCommand& facet)
 			if (fm) for (const PortalSpan* p = spans; p != end; p++) NearestRow<true>(shade, p->y, p->x0, p->x1);
 			else for (const PortalSpan* p = spans; p != end; p++) NearestRow<false>(shade, p->y, p->x0, p->x1);
 		}
-		else if (shade.Mode == Blend::Translucent && t.Format == TextureFormat::P8 && t.Palette && !fm)
-			for (const PortalSpan* p = spans; p != end; p++) TranslucentRow(shade, p->y, p->x0, p->x1);
+		else if (shade.Mode == Blend::Translucent && t.Format == TextureFormat::P8 && t.Palette && (lm || !fm))
+		{
+			if (fm) for (const PortalSpan* p = spans; p != end; p++) TranslucentRow<true>(shade, p->y, p->x0, p->x1);
+			else for (const PortalSpan* p = spans; p != end; p++) TranslucentRow<false>(shade, p->y, p->x0, p->x1);
+		}
 		else
 		{
 			shade.Slack = facet.Nearest ? 65535 : 2;
