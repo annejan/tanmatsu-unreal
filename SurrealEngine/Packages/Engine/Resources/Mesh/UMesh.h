@@ -88,7 +88,17 @@ public:
 		return !AnimSeqs.empty() ? AnimSeqs.data() : nullptr;
 	}
 
+#ifdef SURREAL_BADGE
+	// 11:11:10 bits, as in the package file
+	struct PackedVerts
+	{
+		Array<int32_t> Data;
+		size_t size() const { return Data.size(); }
+		vec3 operator[](size_t i) const { int32_t v = Data[i]; return { (float)((v << 21) >> 21), (float)((v << 10) >> 21), (float)(v >> 22) }; }
+	} Verts;
+#else
 	Array<vec3> Verts;
+#endif
 	Array<MeshTri> Tris;
 	Array<MeshAnimSeq> AnimSeqs;
 	Array<MeshVertConnect> Connects;
@@ -115,6 +125,10 @@ public:
 	struct
 	{
 		Array<MeshDrawRange> DrawRanges;
+#ifdef SURREAL_BADGE
+		Array<uint16_t> Indexes; // [FrameSize], into one animation frame
+		Array<uvec2b> UVs;       // [FrameSize]
+#endif
 		Array<MeshVertex> FrameVertices; // [AnimFrames * FrameSize]
 		Array<MeshVertex> BlendVertices; // [AnimFrames * FrameSize]
 		int FrameSize = 0;

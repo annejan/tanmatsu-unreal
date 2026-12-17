@@ -75,6 +75,7 @@ void ULodMesh::Load(ObjectStream* stream)
 
 	OldFrameVerts = stream->ReadUInt32();
 
+#ifndef SURREAL_BADGE // Made from the drawn frame instead
 	// Build smoothed normals
 	Normals.clear();
 	Normals.resize(Verts.size(), vec3(0.0f));
@@ -95,6 +96,7 @@ void ULodMesh::Load(ObjectStream* stream)
 	{
 		n = normalize(n);
 	}
+#endif
 }
 
 void ULodMesh::Save(PackageStreamWriter* stream)
@@ -175,8 +177,13 @@ void ULodMesh::CheckBuffers()
 	range.PolyFlags = 0;
 	range.TextureIndex = 0;
 
+#ifdef SURREAL_BADGE
+	Array<uint16_t>& indexes = Buffers.Indexes;
+	Array<uvec2b>& UVs = Buffers.UVs;
+#else
 	Array<int> indexes;
 	Array<vec2> UVs;
+#endif
 	for (const MeshFace& face : Faces)
 	{
 		if (face.MaterialIndex >= Materials.size())
@@ -203,7 +210,11 @@ void ULodMesh::CheckBuffers()
 			int vbase = wedge.Vertex + baseVertexOffset;
 			int vindex = ReMapAnimVerts.empty() ? vbase : ReMapAnimVerts[vbase];
 			indexes.push_back(vindex);
+#ifdef SURREAL_BADGE
+			UVs.push_back({ wedge.U, wedge.V });
+#else
 			UVs.push_back({ wedge.U / 255.0f, wedge.V / 255.0f });
+#endif
 			range.Count++;
 		}
 	}
@@ -212,6 +223,7 @@ void ULodMesh::CheckBuffers()
 		Buffers.DrawRanges.push_back(range);
 
 	Buffers.FrameSize = (int)indexes.size();
+#ifndef SURREAL_BADGE
 	Buffers.FrameVertices.reserve(AnimFrames * Buffers.FrameSize);
 	for (int frame = 0; frame < AnimFrames; frame++)
 	{
@@ -240,4 +252,5 @@ void ULodMesh::CheckBuffers()
 			Buffers.BlendVertices.push_back(v);
 		}
 	}
+#endif
 }

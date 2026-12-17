@@ -121,6 +121,10 @@ bool VisibleMesh::DrawMesh(VisibleFrame* frame, UActor* actor, UActor* lightLoca
 
 	mesh->CheckBuffers();
 
+#ifdef SURREAL_BADGE
+	return DrawMeshPacked(frame, actor, lightLocationActor, mesh, ObjectToWorld, ObjectNormalToWorld, scale, vertexOffsets, t0, t1, translucentPass);
+#else
+
 	int blendCount = 1;
 	MeshLayerInfo layers[5];
 	for (int i = 0; i < 3; i++)
@@ -202,6 +206,7 @@ bool VisibleMesh::DrawMesh(VisibleFrame* frame, UActor* actor, UActor* lightLoca
 	}
 
 	return DrawMeshFaces(frame, actor, lightLocationActor, mesh, ObjectToWorld, ObjectNormalToWorld, scale, layers, blendCount, translucentPass);
+#endif
 }
 
 void VisibleMesh::SetupTextures(UActor* actor, UMesh* mesh, bool isLodMesh)
@@ -309,6 +314,7 @@ void VisibleMesh::FindAttachmentPoints(ULodMesh* mesh, const mat4& ObjectToWorld
 	}
 }
 
+#ifndef SURREAL_BADGE
 bool VisibleMesh::DrawMeshFaces(VisibleFrame* frame, UActor* actor, UActor* lightLocationActor, UMesh* mesh, const mat4& ObjectToWorld, const mat3& ObjectNormalToWorld, float scale, const MeshLayerInfo* layers, int numLayers, bool translucentPass)
 {
 	auto lightsys = &engine->Level->Light;
@@ -434,6 +440,155 @@ bool VisibleMesh::DrawMeshFaces(VisibleFrame* frame, UActor* actor, UActor* ligh
 
 	return needTranslucentPass;
 }
+
+#else
+// Works on the vertices of the one animation frame that is drawn: positions, normals and light
+// once for each vertex, and no light for triangles that face away.
+bool VisibleMesh::DrawMeshPacked(VisibleFrame* frame, UActor* actor, UActor* lightLocationActor, UMesh* mesh, const mat4& ObjectToWorld, const mat3& ObjectNormalToWorld, float scale, const int* vertexOffsets, float t0, float t1, bool translucentPass)
+{
+	static Array<vec3> points, normals;
+	static Array<GouraudVertex> lit;
+	static Array<uint32_t> litStamp;
+	static uint32_t stamp = 0;
+
+	auto lightsys = &engine->Level->Light;
+	float fatness = actor->Fatness() / 16.0f - 8.0f;
+
+	uint32_t polyFlags = 0;
+	switch (actor->Style())
+	{
+	default: break;
+	case STY_None: break;
+	case STY_AlphaBlend: break;
+	case STY_Masked: polyFlags |= PF_Masked; break;
+	case STY_Translucent: polyFlags |= PF_Translucent; break;
+	case STY_Modulated: polyFlags |= PF_Modulated; break;
+	}
+	if (actor->bNoSmooth()) polyFlags |= PF_NoSmooth;
+	if (actor->bSelected()) polyFlags |= PF_Selected;
+	if (actor->bMeshEnviroMap()) polyFlags |= PF_Environment;
+	if (actor->bMeshCurvy()) polyFlags |= PF_Flat;
+	if (actor->bNoSmooth()) polyFlags |= PF_NoSmooth;
+	if (actor->bUnlit() || actor->Region().ZoneNumber == 0) polyFlags |= PF_Unlit;
+
+	// Nothing to do in this pass? Find out before the vertex work.
+	bool needTranslucentPass = false, drawsAnything = false;
+	for (const MeshDrawRange& range : mesh->Buffers.DrawRanges)
+	{
+		bool isTranslucent = ((range.PolyFlags | polyFlags) & (PF_Translucent | PF_Modulated | PF_Highlighted)) != 0;
+		if (isTranslucent && !translucentPass) needTranslucentPass = true;
+		if (isTranslucent == translucentPass) drawsAnything = true;
+	}
+	if (!drawsAnything)
+		return needTranslucentPass;
+
+	int count = mesh->FrameVerts;
+	if ((int)points.size() < count)
+	{
+		points.resize(count);
+		normals.resize(count);
+		lit.resize(count);
+		litStamp.resize(count);
+	}
+	for (int i = 0; i < count; i++)
+	{
+		vec3 p = mix(mesh->Verts[vertexOffsets[0] + i], mesh->Verts[vertexOffsets[1] + i], t0);
+		if (t1 != 0.0f)
+			p = mix(p, mesh->Verts[vertexOffsets[2] + i], t1);
+		points[i] = p;
+		normals[i] = vec3(0.0f);
+	}
+
+	const uint16_t* indexes = mesh->Buffers.Indexes.data();
+	for (int i = 0; i + 2 < mesh->Buffers.FrameSize; i += 3)
+	{
+		int a = indexes[i], b = indexes[i + 1], c = indexes[i + 2];
+		vec3 n = cross(points[b] - points[a], points[c] - points[a]);
+		float len = dot(n, n);
+		if (len <= 0.0f) continue;
+		n *= 1.0f / std::sqrt(len);
+		normals[a] += n;
+		normals[b] += n;
+		normals[c] += n;
+	}
+	for (int i = 0; i < count; i++)
+	{
+		float len = dot(normals[i], normals[i]);
+		if (len > 0.0f) normals[i] *= 1.0f / std::sqrt(len);
+		points[i] = (ObjectToWorld * vec4(points[i] + normals[i] * fatness, 1.0f)).xyz();
+		normals[i] = ObjectNormalToWorld * normals[i];
+	}
+
+	// A mirrored mesh (left-handed weapon) has its triangles the other way round
+	vec3 ax = (ObjectToWorld * vec4(1.0f, 0.0f, 0.0f, 0.0f)).xyz();
+	vec3 ay = (ObjectToWorld * vec4(0.0f, 1.0f, 0.0f, 0.0f)).xyz();
+	vec3 az = (ObjectToWorld * vec4(0.0f, 0.0f, 1.0f, 0.0f)).xyz();
+	float facing = dot(cross(ax, ay), az) < 0.0f ? -1.0f : 1.0f;
+	vec3 eye = frame->ViewLocation.xyz();
+
+	UZoneInfo* zoneActor = engine->GetZoneActor(actor->Region().ZoneNumber);
+	VertexLight vertexLight;
+	lightsys->InitVertexLight(vertexLight, lightLocationActor, zoneActor, vec4((ObjectToWorld * vec4(mesh->BoundingSphere.xyz(), 1.0f)).xyz(), mesh->BoundingSphere.w * scale));
+	mat3 rotmat = mat3(frame->Frame.WorldToView * frame->Frame.ObjectToWorld);
+
+	for (const MeshDrawRange& range : mesh->Buffers.DrawRanges)
+	{
+		uint32_t renderflags = range.PolyFlags | polyFlags;
+		bool isTranslucent = (renderflags & (PF_Translucent | PF_Modulated | PF_Highlighted)) != 0;
+		if (isTranslucent != translucentPass)
+			continue;
+		UTexture* tex = (renderflags & PF_Environment) ? engine->render->Mesh.envmap : engine->render->Mesh.textures[range.TextureIndex];
+		if (!tex || tex->UsedMipmaps.empty())
+			continue;
+
+		engine->render->UpdateTexture(tex);
+		TextureInfo texinfo;
+		engine->render->UpdateTextureInfo(texinfo, tex);
+
+		bool unlit = !!(renderflags & PF_Unlit);
+		bool twosided = !!(renderflags & PF_TwoSided);
+		float uscale = tex->UsedMipmaps.front().Width / 255.0f;
+		float vscale = tex->UsedMipmaps.front().Height / 255.0f;
+
+		stamp++;
+		for (int i = range.Start, end = range.Start + range.Count; i + 2 < end; i += 3)
+		{
+			const uint16_t* tri = indexes + i;
+			if (!twosided)
+			{
+				const vec3& a = points[tri[0]];
+				if (dot(cross(points[tri[1]] - a, points[tri[2]] - a), eye - a) * facing <= 0.0f)
+					continue;
+			}
+			GouraudVertex out[3];
+			for (int j = 0; j < 3; j++)
+			{
+				int v = tri[j];
+				if (litStamp[v] != stamp)
+				{
+					litStamp[v] = stamp;
+					lit[v].Point = points[v];
+					lit[v].Light = vertexLight.GetVertexLight(points[v], normals[v], unlit, twosided);
+					lit[v].Fog = vertexLight.GetVertexFog(points[v]);
+					if (renderflags & PF_Environment)
+					{
+						vec3 p = rotmat * reflect(normalize(points[v]), normals[v]);
+						lit[v].UV = { (p.x + 1.0f) * 0.5f * 255.0f, (p.y + 1.0f) * 0.5f * 255.0f };
+					}
+				}
+				out[j] = lit[v];
+				if (!(renderflags & PF_Environment))
+					out[j].UV = { (float)mesh->Buffers.UVs[i + j].x, (float)mesh->Buffers.UVs[i + j].y };
+				out[j].UV.x *= uscale;
+				out[j].UV.y *= vscale;
+			}
+			frame->Device->DrawGouraudPolygon(texinfo, out, 3, renderflags | PF_RenderFog);
+		}
+	}
+
+	return needTranslucentPass;
+}
+#endif
 
 bool VisibleMesh::DrawSkeletalMesh(VisibleFrame* frame, UActor* actor, UActor* lightLocationActor, USkeletalMesh* mesh, const mat4& ObjectToWorld, const mat3& ObjectNormalToWorld, float scale, bool translucentPass)
 {

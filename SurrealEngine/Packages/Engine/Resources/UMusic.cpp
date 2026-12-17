@@ -10,8 +10,15 @@ void UMusic::Load(ObjectStream* stream)
 	if (stream->GetVersion() > 61)
 		stream->ReadUInt32(); // lazy array skip offset
 	uint32_t size = stream->ReadIndex();
+#ifdef SURREAL_BADGE // Played from the package file
+	Source = stream->GetPackage();
+	FileOffset = stream->Tell();
+	FileSize = size;
+	stream->Skip(size);
+#else
 	Data.resize(size);
 	stream->ReadBytes(Data.data(), size);
+#endif
 }
 
 void UMusic::Save(PackageStreamWriter* stream)

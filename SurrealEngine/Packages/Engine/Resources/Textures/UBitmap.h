@@ -15,6 +15,34 @@ public:
 	int UBits = 0;
 	int VBits = 0;
 	Array<uint8_t> Data;
+
+#ifdef SURREAL_BADGE
+	// Pixels stay in the package file until a renderer asks for them. See badge/MipCache.cpp.
+	UnrealMipmap() = default;
+	UnrealMipmap(const UnrealMipmap&) = default;
+	UnrealMipmap(UnrealMipmap&&) = default;
+	UnrealMipmap& operator=(const UnrealMipmap&) = default;
+	UnrealMipmap& operator=(UnrealMipmap&&) = default;
+	~UnrealMipmap();
+
+	const uint8_t* Pixels(); // Loads if needed. Valid until the next call to Pixels() for another mip.
+	bool HasPixels() const { return !Data.empty() || FileSize != 0; }
+
+	class Package* Source = nullptr;
+	uint32_t FileOffset = 0;
+	uint32_t FileSize = 0;
+	uint32_t LastUsed = 0;
+	struct CacheSlot // Belongs to one object: not copied
+	{
+		CacheSlot() = default;
+		CacheSlot(const CacheSlot&) { }
+		CacheSlot& operator=(const CacheSlot&) { return *this; }
+		bool Cached = false;
+	} Slot;
+#else
+	const uint8_t* Pixels() { return Data.data(); }
+	bool HasPixels() const { return !Data.empty(); }
+#endif
 };
 
 enum class TextureFormat : uint32_t

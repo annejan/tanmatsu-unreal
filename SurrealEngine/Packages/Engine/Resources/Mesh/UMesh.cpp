@@ -27,18 +27,25 @@ void UMesh::Load(ObjectStream* stream)
 				int16_t x, y, z, padding;
 			} packedvertex;
 			stream->ReadBytes(&packedvertex, sizeof(DeusExVertex));
+#ifndef SURREAL_BADGE
 			vec3 vertex = { (float)packedvertex.x, (float)packedvertex.y, (float)packedvertex.z };
 			Verts.push_back(vertex);
+#endif
 		}
 	}
 	else
 	{
+#ifdef SURREAL_BADGE
+		Verts.Data.resize(NumVerts);
+		stream->ReadBytes(Verts.Data.data(), NumVerts * 4);
+#else
 		for (int i = 0; i < NumVerts; i++)
 		{
 			int32_t packedvertex = stream->ReadInt32();
 			vec3 vertex = { (float)((packedvertex << 21) >> 21), (float)((packedvertex << 10) >> 21), (float)(packedvertex >> 22) };
 			Verts.push_back(vertex);
 		}
+#endif
 	}
 	if (stream->GetVersion() > 61 && stream->Tell() != VertsSkipOffset)
 		Exception::Throw("Unexpected lazy array size");
@@ -186,6 +193,7 @@ void UMesh::Load(ObjectStream* stream)
 
 	meshToObject = Coords::Rotation(RotOrigin).ToMatrix() * mat4::scale(Scale) * mat4::translate(-Origin);
 
+#ifndef SURREAL_BADGE // Made from the drawn frame instead
 	// Build smoothed normals
 	Normals.clear();
 	Normals.resize(Verts.size(), vec3(0.0f));
@@ -206,6 +214,7 @@ void UMesh::Load(ObjectStream* stream)
 	{
 		n = normalize(n);
 	}
+#endif
 }
 
 void UMesh::Save(PackageStreamWriter* stream)
@@ -219,8 +228,9 @@ void UMesh::Save(PackageStreamWriter* stream)
 
 	if (false/*stream->GetPackage()->GetPackageManager()->IsDeusEx()*/)
 	{
-		for (const vec3& v : Verts)
+		for (size_t i = 0; i < Verts.size(); i++)
 		{
+			vec3 v = Verts[i];
 			struct DeusExVertex
 			{
 				int16_t x, y, z, padding;
@@ -233,8 +243,9 @@ void UMesh::Save(PackageStreamWriter* stream)
 	}
 	else
 	{
-		for (const vec3& v : Verts)
+		for (size_t i = 0; i < Verts.size(); i++)
 		{
+			vec3 v = Verts[i];
 			int32_t x = (int)std::round(v.x);
 			int32_t y = (int)std::round(v.y);
 			int32_t z = (int)std::round(v.z);
@@ -392,8 +403,13 @@ void UMesh::CheckBuffers()
 	range.PolyFlags = 0;
 	range.TextureIndex = 0;
 
+#ifdef SURREAL_BADGE
+	Array<uint16_t>& indexes = Buffers.Indexes;
+	Array<uvec2b>& UVs = Buffers.UVs;
+#else
 	Array<int> indexes;
 	Array<vec2> UVs;
+#endif
 
 	for (const MeshTri& tri : Tris)
 	{
@@ -417,7 +433,11 @@ void UMesh::CheckBuffers()
 		{
 			int vindex = tri.Indices[i];
 			indexes.push_back(vindex);
+#ifdef SURREAL_BADGE
+			UVs.push_back(tri.UV[i]);
+#else
 			UVs.push_back({ tri.UV[i].x / 255.0f, tri.UV[i].y / 255.0f });
+#endif
 			range.Count++;
 		}
 	}
@@ -426,6 +446,7 @@ void UMesh::CheckBuffers()
 		Buffers.DrawRanges.push_back(range);
 
 	Buffers.FrameSize = (int)indexes.size();
+#ifndef SURREAL_BADGE
 	Buffers.FrameVertices.reserve(AnimFrames * Buffers.FrameSize);
 	for (int frame = 0; frame < AnimFrames; frame++)
 	{
@@ -454,4 +475,5 @@ void UMesh::CheckBuffers()
 			Buffers.BlendVertices.push_back(v);
 		}
 	}
+#endif
 }

@@ -135,7 +135,7 @@ void UScriptedTexture::DrawTileP8(UTexture* texture, float left, float top, floa
 		return;
 
 	int swidth = texture->UsedMipmaps.front().Width;
-	const uint8_t* src = (const uint8_t*)texture->UsedMipmaps.front().Data.data();
+	const uint8_t* src = (const uint8_t*)texture->UsedMipmaps.front().Pixels();
 
 	int dwidth = UsedMipmaps.front().Width;
 	int dheight = UsedMipmaps.front().Height;
@@ -172,7 +172,7 @@ void UScriptedTexture::DrawTileP8Masked(UTexture* texture, float left, float top
 		return;
 
 	int swidth = texture->UsedMipmaps.front().Width;
-	const uint8_t* src = (const uint8_t*)texture->UsedMipmaps.front().Data.data();
+	const uint8_t* src = (const uint8_t*)texture->UsedMipmaps.front().Pixels();
 
 	int dwidth = UsedMipmaps.front().Width;
 	int dheight = UsedMipmaps.front().Height;
@@ -210,7 +210,7 @@ void UScriptedTexture::DrawTileP8Color(UTexture* texture, float left, float top,
 		return;
 
 	int swidth = texture->UsedMipmaps.front().Width;
-	const uint8_t* src = (const uint8_t*)texture->UsedMipmaps.front().Data.data();
+	const uint8_t* src = (const uint8_t*)texture->UsedMipmaps.front().Pixels();
 
 	int dwidth = UsedMipmaps.front().Width;
 	int dheight = UsedMipmaps.front().Height;

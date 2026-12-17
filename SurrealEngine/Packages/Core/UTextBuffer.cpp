@@ -10,6 +10,10 @@ void UTextBuffer::Load(ObjectStream* stream)
 	Top = stream->ReadUInt32();
 
 	int size = stream->ReadIndex();
+#ifdef SURREAL_BADGE // Script source is for the editor and the debugger
+	stream->Skip(size);
+	size = 0;
+#endif
 	if (size > 0)
 	{
 		Text.resize(size);

@@ -6,12 +6,14 @@
 #include "LauncherSettings.h"
 #include "GameWindow.h"
 #include "BadgeStats.h"
+#include "MipCache.h"
 #include "SoftRenderDevice.h"
 #include "Utils/CommandLine.h"
 #include <cstdio>
 #include <cstdlib>
 #include <malloc.h>
 #include <unistd.h>
+#include <dlfcn.h>
 #include <linux/perf_event.h>
 #include <sys/syscall.h>
 
@@ -49,6 +51,8 @@ bool BadgeFrame(long long tick, long long draw)
 		auto* dev = static_cast<SoftRenderDevice*>(engine->window->GetRenderDevice());
 		fprintf(stderr, "FRAME %d tick %.2f M draw %.2f M | per frame: surfaces %ld mesh %ld tiles %ld pixels %ld\n", FrameNo, t / 30e6, d / 30e6,
 			dev->Count.Surfaces / 30, dev->Count.MeshPolys / 30, dev->Count.Tiles / 30, dev->Count.Pixels / 30);
+		fprintf(stderr, "MIPS %.2f MB held, %ld loads, %.2f MB read\n", MipCache::Held / 1048576.0, MipCache::Loads, MipCache::BytesRead / 1048576.0);
+		MipCache::Loads = 0; MipCache::BytesRead = 0;
 		dev->Count = {};
 		t = d = 0;
 		BadgeHeap("frame");
@@ -75,5 +79,6 @@ int main(int argc, char** argv)
 		e.Run();
 	}
 	catch (const std::exception& e) { fprintf(stderr, "EXCEPTION %s\n", e.what()); _Exit(1); }
+	if (auto dump = (void (*)())dlsym(RTLD_DEFAULT, "heapprof_dump")) dump();
 	_Exit(0);
 }

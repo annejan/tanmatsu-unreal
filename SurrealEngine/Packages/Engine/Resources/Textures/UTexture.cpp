@@ -1,10 +1,36 @@
 
 #include "Precomp.h"
 #include "UTexture.h"
+#include <typeinfo>
+
+#ifdef SURREAL_BADGE
+static void ReadPixels(ObjectStream* stream, UnrealMipmap& mipmap, int bytes, bool lazy)
+{
+	if (lazy)
+	{
+		mipmap.Source = stream->GetPackage();
+		mipmap.FileOffset = stream->Tell();
+		mipmap.FileSize = bytes;
+		stream->Skip(bytes);
+		return;
+	}
+	mipmap.Data.resize(bytes);
+	stream->ReadBytes(mipmap.Data.data(), bytes);
+}
+#else
+static void ReadPixels(ObjectStream* stream, UnrealMipmap& mipmap, int bytes, bool lazy)
+{
+	mipmap.Data.resize(bytes);
+	stream->ReadBytes(mipmap.Data.data(), bytes);
+}
+#endif
 
 void UTexture::Load(ObjectStream* stream)
 {
 	UBitmap::Load(stream);
+
+	// Fire, water and scripted textures write to their pixels
+	bool lazy = typeid(*this) == typeid(UTexture);
 
 	int mipsCount = stream->ReadUInt8();
 	UncompressedMipmaps.resize(mipsCount);
@@ -14,8 +40,7 @@ void UTexture::Load(ObjectStream* stream)
 		if (stream->GetVersion() >= 63)
 			widthoffset = stream->ReadInt32();
 		int bytes = stream->ReadIndex();
-		mipmap.Data.resize(bytes);
-		stream->ReadBytes(mipmap.Data.data(), bytes);
+		ReadPixels(stream, mipmap, bytes, lazy);
 		mipmap.Width = stream->ReadUInt32();
 		mipmap.Height = stream->ReadUInt32();
 		mipmap.UBits = stream->ReadUInt8();
@@ -32,8 +57,7 @@ void UTexture::Load(ObjectStream* stream)
 			if (stream->GetVersion() >= 68)
 				widthoffset = stream->ReadInt32();
 			int bytes = stream->ReadIndex();
-			mipmap.Data.resize(bytes);
-			stream->ReadBytes(mipmap.Data.data(), bytes);
+			ReadPixels(stream, mipmap, bytes, lazy);
 			mipmap.Width = stream->ReadUInt32();
 			mipmap.Height = stream->ReadUInt32();
 			mipmap.UBits = stream->ReadUInt8();
@@ -42,11 +66,19 @@ void UTexture::Load(ObjectStream* stream)
 
 		UsedFormat = (TextureFormat)GetByte("CompFormat");
 		UsedMipmaps = CompressedMipmaps;
+#ifdef SURREAL_BADGE
+		CompressedMipmaps.clear();
+		UncompressedMipmaps.clear();
+#endif
 	}
 	else
 	{
 		UsedFormat = (TextureFormat)GetByte("Format");
+		#ifdef SURREAL_BADGE
+		UsedMipmaps = std::move(UncompressedMipmaps);
+#else
 		UsedMipmaps = UncompressedMipmaps;
+#endif
 	}
 }
 

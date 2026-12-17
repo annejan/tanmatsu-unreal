@@ -6,6 +6,8 @@
 #include "Audio/AudioDevice.h"
 #include "Packages/Engine/Subsystems/USurrealAudioDevice.h"
 #include "kissfft/kiss_fftr.h"
+#include "Package/PackageManager.h"
+#include "Package/PackageStream.h"
 
 #include <algorithm>
 #include <type_traits>
@@ -18,8 +20,15 @@ void USound::Load(ObjectStream* stream)
 	if (stream->GetVersion() >= 63)
 		stream->ReadUInt32(); // lazy array skip offset
 	uint32_t size = stream->ReadIndex();
+#ifdef SURREAL_BADGE // Played from the package file
+	Source = stream->GetPackage();
+	FileOffset = stream->Tell();
+	FileSize = size;
+	stream->Skip(size);
+#else
 	Data.resize(size);
 	stream->ReadBytes(Data.data(), size);
+#endif
 }
 
 void USound::Save(PackageStreamWriter* stream)
@@ -38,6 +47,31 @@ void USound::Save(PackageStreamWriter* stream)
 // Loads sound samples if they are not already loaded
 void USound::CheckSoundSamples()
 {
+#ifdef SURREAL_BADGE
+	// Only the format and the length: the mixer streams the samples.
+	if (frequency != 0)
+		return;
+	uint8_t head[128] = {};
+	auto file = Source->GetPackageManager()->GetStream(Source);
+	file->Seek(FileOffset);
+	file->ReadBytes(head, std::min(FileSize, (uint32_t)sizeof(head)));
+	auto u32 = [&](size_t p) { uint32_t v = 0; if (p + 4 <= sizeof(head)) memcpy(&v, head + p, 4); return v; };
+	int bits = 8;
+	frequency = 22050;
+	channels = 1;
+	uint32_t bytes = FileSize;
+	for (uint32_t p = 12; p + 8 <= sizeof(head);)
+	{
+		uint32_t id = u32(p), len = u32(p + 4);
+		if (id == 0x20746d66) { channels = u32(p + 8) >> 16; frequency = u32(p + 12); bits = u32(p + 20) >> 16; }
+		if (id == 0x61746164) { bytes = std::min(len, FileSize); break; }
+		p += 8 + len + (len & 1);
+	}
+	if (frequency <= 0) frequency = 22050;
+	if (channels <= 0) channels = 1;
+	duration = bytes / (float)(std::max(1, bits / 8) * channels * frequency);
+	return;
+#endif
 	if (samples.size() > 0)
 		return;
 

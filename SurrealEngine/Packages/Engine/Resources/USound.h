@@ -31,6 +31,11 @@ public:
 
 	NameString Format;
 	Array<uint8_t> Data;
+#ifdef SURREAL_BADGE
+	Package* Source = nullptr;
+	uint32_t FileOffset = 0;
+	uint32_t FileSize = 0;
+#endif
 
 	Array<float> samples;
 	float duration = 0.0f;

@@ -16,7 +16,7 @@ void UWetTexture::UpdateFrame()
 			int width = mipmap.Width;
 			int height = mipmap.Height;
 			uint8_t* pixels = (uint8_t*)mipmap.Data.data();
-			const uint8_t* srcpixels = (const uint8_t*)tex->UsedMipmaps.front().Data.data();
+			const uint8_t* srcpixels = (const uint8_t*)tex->UsedMipmaps.front().Pixels();
 			for (int y = 0; y < height; y++)
 			{
 				const WaterPixel* waterline = &WaterDepth[CurrentWaterDepth][y * width];

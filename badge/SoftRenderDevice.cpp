@@ -1,6 +1,7 @@
 #include "Precomp.h"
 #include "SoftRenderDevice.h"
 #include "GameWindow.h"
+#include "MipCache.h"
 #include "Packages/Engine/Resources/Level/UModel.h"
 #include <cmath>
 #include <cstdio>
@@ -39,7 +40,7 @@ void SoftRenderDevice::Lock(vec4 scale, vec4 fog, vec4 clear, uint8_t*, int*)
 	StencilUsed = false;
 }
 
-void SoftRenderDevice::Unlock(bool) { }
+void SoftRenderDevice::Unlock(bool) { MipCache::NextFrame(); }
 void SoftRenderDevice::ClearZ() { std::fill(Depth.begin(), Depth.end(), 0); }
 
 void SoftRenderDevice::SetSceneNode(SceneNode* f)
@@ -112,16 +113,16 @@ SoftRenderDevice::Sampler SoftRenderDevice::GetMip(const TextureInfo& t, int mip
 {
 	Sampler s;
 	mip = clampi(mip, 0, t.NumMips - 1);
-	while (mip > 0 && t.Mips[mip].Data.empty()) mip--;
-	const UnrealMipmap& m = t.Mips[mip];
-	if (m.Data.empty()) return s;
+	while (mip > 0 && !t.Mips[mip].HasPixels()) mip--;
+	UnrealMipmap& m = t.Mips[mip];
+	if (!m.HasPixels()) return s;
 	s.W = m.Width; s.H = m.Height;
 	s.UMask = m.Width - 1; s.VMask = m.Height - 1;
 	while ((1 << s.UShift) < m.Width) s.UShift++;
 	s.Rgba = t.Format == TextureFormat::BGRA8;
 	if (t.Format != TextureFormat::P8 && !s.Rgba) return s;
 	if (!s.Rgba && !t.Palette) return s;
-	s.Data = m.Data.data();
+	s.Data = m.Pixels();
 	s.Palette = t.Palette;
 	return s;
 }

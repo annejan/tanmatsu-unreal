@@ -16,7 +16,7 @@ void UIceTexture::UpdateFrame()
 		UTexture* tex = SourceTexture();
 		if (tex && !tex->UsedMipmaps.empty() && tex->UsedMipmaps.front().Width == mipmap.Width && tex->UsedMipmaps.front().Height == mipmap.Height)
 		{
-			const uint8_t* srcpixels = (const uint8_t*)tex->UsedMipmaps.front().Data.data();
+			const uint8_t* srcpixels = (const uint8_t*)tex->UsedMipmaps.front().Pixels();
 			for (int i = 0; i < count; i++)
 			{
 				pixels[i] = srcpixels[i];
