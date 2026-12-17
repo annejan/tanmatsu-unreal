@@ -33,6 +33,11 @@ The app repository waits until the game is fully playable (the human, 2026-12-17
 - Version 26, badge: without `run.txt`, or with `play` in it, the app is the game. It starts and runs; keys not tried yet.
 - Keys: `Engine::LoadKeybindings` sets them once (marker `[Tanmatsu] Keys` in the user settings). In a menu the arrow
   keys move the pointer and Enter clicks (badge/Platform.cpp).
+- Version 26, badge: Esc did nothing. The BSP's keyboard task has priority 0 and got no time. Version 27 raises it.
+- The flight of the intro jerked (the human, with a USB mouse connected). Each mouse move or turn key changed the view
+  for one picture, up to 5 degrees, until the path set it back. The path now gives the view (Engine.cpp, `PathRotation`);
+  version 28. Frame times add less: a model of the two cores gives steps that are 18% too long or short at the 5th and
+  95th percentile, and smoothing the game's clock improved that to 13 to 16% only, so it is not done.
 - To do: saving (light maps and other data that this build drops are missing for the save file), settings kept after
   quitting, sound, music, level changes, long play and its memory, the 27 s load, a screen when there is no game data.
 
@@ -257,6 +262,8 @@ SkyTown read 42 and 70 MB in 240 frames, because the camera jumps; walking
 must be measured on the SD card.
 
 ## Lessons for the skill
+
+- The BSP task that reads the Tanmatsu keyboard ("Tanmatsu coprocessor interrupt task") has priority 0 and reads the state of the keys, not events. A game that fills both cores gets no keys, or loses short presses: raise it with xTaskGetHandle() and vTaskPrioritySet(). Source: components/unreal/port/ue_input.cpp, tanmatsu_coprocessor.c:228. Badge: the dead keys yes, the fix not yet. Belongs: input.md.
 
 - `esp.vmul.u16` on the P4's revision 1.x gives 65535 when the product does not fit; the manual for newer chips lets you think it wraps. Mask before you multiply, and let a simulator try both. Source: badge/SimdRow.S, tools/rvsim `RVSIM_SATURATE`. Badge: yes. Belongs: symptoms/6-slow.md.
 - PIE instructions, cycles on the badge with all data in the first cache: nearly all 1; a load or `vmul` whose result the next instruction needs 2; `vmul` and then `ldxq.32` 4 for both; a taken branch 3; `fadd.s` 2, or 4 when each needs the last; 16 textured, lit pixels 296. Source: tools/ue_bench.cpp. Badge: yes. Belongs: symptoms/6-slow.md.

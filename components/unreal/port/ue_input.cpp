@@ -172,10 +172,12 @@ static void Mouse()
 static void Poll()
 {
 	tpk_crashlog_progress();
+	static unsigned events;
 	if (EventsLost.exchange(false)) ReleaseAll();
 	bsp_input_event_t event;
 	while (xQueueReceive(GameQueue, &event, 0) == pdTRUE)
 	{
+		if (events++ == 0) tpk_sdlog_printf("UE first key event\n");
 		if (event.type == INPUT_EVENT_TYPE_SCANCODE) Scancode(event.args_scancode.scancode);
 		else if (event.type == INPUT_EVENT_TYPE_NAVIGATION) Navigation(event.args_navigation);
 		else if (event.type == INPUT_EVENT_TYPE_KEYBOARD)
@@ -195,6 +197,14 @@ void ue_input_start(void)
 		tpk_sdlog_printf("UE no input queue\n");
 		return;
 	}
+	// The BSP's task that reads the keyboard has priority 0. The engine and the drawing leave it no time, and it reads
+	// which keys are down, not what happened: a short press is over before it looks.
+	const char name[] = "Tanmatsu coprocessor interrupt task";
+	char shortName[configMAX_TASK_NAME_LEN];
+	snprintf(shortName, sizeof(shortName), "%s", name);
+	TaskHandle_t reader = xTaskGetHandle(shortName);
+	if (reader) vTaskPrioritySet(reader, 7);
+	tpk_sdlog_printf("UE keyboard task: %s\n", reader ? "found" : "NOT FOUND");
 	xQueueReset(BspQueue); // The key that started the app in the launcher is not for the game
 	xTaskCreatePinnedToCore(DrainTask, "ue-input", 3072, nullptr, 6, nullptr, 1);
 	if (bsp_power_set_usb_host_boost_enabled(true) == ESP_OK && badge_hid_init(BspQueue) != ESP_OK)

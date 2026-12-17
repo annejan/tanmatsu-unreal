@@ -48,6 +48,9 @@ namespace
 	int64_t StartUs, EndUs, SecondsUs;
 	uint16_t* Pictures[2];
 	uint32_t PresentUs;
+	enum { MaxShown = 4000 };
+	uint32_t *ShownAt, *GameAt; // Of each picture: when it went to the panel, and the game's time in it
+	unsigned ShownCount;
 	int ScriptErrors;
 	bool Playing, Flyby, FlybyDone;
 	uintptr_t PanelBuffers[2];
@@ -150,7 +153,8 @@ bool BadgeFrame(long long tick, long long draw)
 		return !ue_leaving;
 	}
 
-	if (ue_frames % 96 == 5)
+	if (GameAt && ue_frames < MaxShown) GameAt[ue_frames] = (uint32_t)(engine->TotalTime * 1e6);
+	if (ue_frames % 96 == 5 && !getenv("UE_NO_SHOTS"))
 	{
 		// The time of the picture is not the game's: hide it from its clock and from ours
 		int64_t s = esp_timer_get_time();
@@ -201,11 +205,11 @@ static void Report()
 	if (n) tpk_sdlog_printf("UE cache: %.2f ms of syncs a frame, %u skipped\n", SyncUs / 1e3 / n, (unsigned)SyncsSkipped);
 	if (FILE* f = fopen((Folder + "/frames.csv").c_str(), "w"))
 	{
-		fprintf(f, "frame,wall_us,tick_us,draw_us,raster_us,wait_us,load_us,present_us,pixels,surfaces,meshes,loads,read_kb\n");
+		fprintf(f, "frame,wall_us,tick_us,draw_us,raster_us,wait_us,load_us,present_us,pixels,surfaces,meshes,loads,read_kb,game_us,shown_us\n");
 		for (int i = 0; i < n; i++)
 		{
 			const FrameTime& t = Times[i];
-			fprintf(f, "%d,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u\n", i, (unsigned)t.Wall, (unsigned)t.Tick, (unsigned)t.Draw, (unsigned)t.Raster, (unsigned)t.Wait, (unsigned)t.Load, (unsigned)t.Present, (unsigned)t.Pixels, t.Surfaces, t.Meshes, t.Loads, t.ReadKB);
+			fprintf(f, "%d,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u\n", i, (unsigned)t.Wall, (unsigned)t.Tick, (unsigned)t.Draw, (unsigned)t.Raster, (unsigned)t.Wait, (unsigned)t.Load, (unsigned)t.Present, (unsigned)t.Pixels, t.Surfaces, t.Meshes, t.Loads, t.ReadKB, (unsigned)(GameAt ? GameAt[i] : 0), (unsigned)(ShownAt ? ShownAt[i] : 0));
 		}
 		fclose(f);
 	}
@@ -224,6 +228,7 @@ static int Run(const char* folder, const char* map)
 	{
 		const int64_t t = esp_timer_get_time();
 		if (ue_leaving) vTaskDelay(portMAX_DELAY); // The app restarts: the PPA must be idle
+		if (picture && ShownAt && ShownCount < MaxShown) ShownAt[ShownCount++] = (uint32_t)t;
 		if (picture) tpk_display_present_async(picture);
 		uint16_t* next = picture == Pictures[0] ? Pictures[1] : Pictures[0];
 		while (tpk_display_picture_busy(next)) vTaskDelay(1);
@@ -263,6 +268,8 @@ extern "C" int ue_speed_test(const char* folder, const char* map, int seconds)
 	Flyby = strcasecmp(map, "Unreal") == 0;
 	SecondsUs = (int64_t)seconds * 1000000;
 	Times = (FrameTime*)heap_caps_calloc(MaxFrames, sizeof(FrameTime), MALLOC_CAP_SPIRAM);
+	ShownAt = (uint32_t*)heap_caps_calloc(MaxShown, 4, MALLOC_CAP_SPIRAM);
+	GameAt = (uint32_t*)heap_caps_calloc(MaxShown, 4, MALLOC_CAP_SPIRAM);
 	return Run(folder, map);
 }
 
