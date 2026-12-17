@@ -7,6 +7,11 @@
 #include "Audio/AudioSource.h"
 #include "Video/VideoPlayer.h"
 #include "Packages/Engine/Resources/USound.h"
+#include "Packages/Engine/Actors/Keypoint/UInterpolationPoint.h"
+#include "Packages/Engine/Actors/Pawn/UPlayerPawn.h"
+#include "Packages/Engine/UViewport.h"
+#include "BadgeStats.h"
+#include "Engine.h"
 
 
 GameWindow::GameWindow(GameWindowHost* host, RenderAPI api) : Widget(nullptr, WidgetType::Window, api), windowHost(host) { device = RenderDevice::Create(this, api); }
@@ -91,3 +96,14 @@ std::unique_ptr<AudioSource> AudioSource::CreateOgg(Array<uint8_t>, bool) { retu
 std::unique_ptr<AudioSource> AudioSource::CreateMod(Array<uint8_t>, bool, int) { return {}; }
 std::unique_ptr<AudioSource> AudioSource::CreateResampler(int, std::unique_ptr<AudioSource> s) { return s; }
 std::unique_ptr<AudioSource> AudioSource::TryCreateFromFile(const std::string&, bool) { return {}; }
+
+bool BadgeFlybyDone()
+{
+	static int last = -1;
+	UActor* player = engine->viewport ? engine->viewport->Actor() : nullptr;
+	UInterpolationPoint* point = player && player->bInterpolating() ? UObject::TryCast<UInterpolationPoint>(player->Target()) : nullptr;
+	if (!point) return false;
+	const int before = last;
+	last = point->Position();
+	return last < before; // Back at the start
+}
