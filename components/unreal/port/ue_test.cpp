@@ -14,6 +14,7 @@
 #include "MipCache.h"
 #include "SoftRenderDevice.h"
 #include "Utils/CommandLine.h"
+#include "Utils/Logger.h"
 #include "Packages/Engine/Resources/Level/ULevel.h"
 #include "Packages/Engine/Actors/NavigationPoint/UNavigationPoint.h"
 #include <algorithm>
@@ -39,6 +40,7 @@ namespace
 	int64_t StartUs, EndUs, SecondsUs;
 	uint16_t* Pictures[2];
 	int NextPicture;
+	int ScriptErrors;
 }
 
 long long BadgeInstructions() { return esp_timer_get_time(); } // Microseconds here
@@ -144,6 +146,13 @@ extern "C" int ue_speed_test(const char* folder, const char* map, int seconds)
 	setenv("HOME", folder, 1);
 	try
 	{
+		Logger::Get()->SetCallback([](const LogMessageLine& line)
+		{
+			// A script error costs an exception, 100 ms and more: show the first ones, count all
+			static int lines;
+			if (line.Text.find("rror") != std::string::npos) { ScriptErrors++; lines = 8; }
+			if (lines > 0 && ScriptErrors <= 12) { lines--; tpk_sdlog_printf("UE log %s: %s\n", line.Source.c_str(), line.Text.c_str()); }
+		});
 		Array<std::string> args;
 		args.push_back(std::string("--url=") + map);
 		static CommandLine cmd(args);
@@ -158,6 +167,7 @@ extern "C" int ue_speed_test(const char* folder, const char* map, int seconds)
 	catch (const std::exception& e) { tpk_sdlog_printf("UE EXCEPTION %s\n", e.what()); Report(); return 1; }
 	catch (...) { tpk_sdlog_printf("UE EXCEPTION of an unknown type\n"); Report(); return 1; }
 	Report();
+	tpk_sdlog_printf("UE script errors: %d\n", ScriptErrors);
 	BadgeHeap("end");
 	return 0;
 }
