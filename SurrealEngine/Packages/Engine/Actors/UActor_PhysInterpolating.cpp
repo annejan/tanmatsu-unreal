@@ -90,6 +90,10 @@ void UActor::TickInterpolating(float elapsed)
 		if (auto pawn = UObject::TryCast<UPawn>(this))
 		{
 			pawn->ViewRotation() = Rotation();
+#ifdef SURREAL_BADGE
+			engine->PathActor = this;
+			engine->PathRotation = rotation;
+#endif
 		}
 
 		if (interpolateStart)

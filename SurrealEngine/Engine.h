@@ -189,6 +189,8 @@ public:
 
 	UActor* CameraActor = nullptr;
 	vec3 CameraLocation = vec3(0.0f);
+	UActor* PathActor = nullptr; // Moved along a flight path in this tick, and the view there
+	Rotator PathRotation = Rotator(0, 0, 0);
 	Rotator CameraRotation = Rotator(0,0,0);
 	float CameraFovAngle = 95.0f;
 

@@ -53,6 +53,8 @@ void BadgeHeap(const char* where)
 
 void BadgeCamera()
 {
+	static FILE* path = getenv("BADGE_PATH") ? fopen(getenv("BADGE_PATH"), "w") : nullptr; // The camera in each frame
+	if (path) { const vec3& l = engine->CameraLocation; const Rotator& r = engine->CameraRotation; fprintf(path, "%f %f %f %d %d %d\n", l.x, l.y, l.z, r.Pitch, r.Yaw, r.Roll); fflush(path); }
 	static const bool on = getenv("BADGE_TOUR") != nullptr;
 	if (!on) return;
 	static std::vector<vec3> spots;

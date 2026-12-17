@@ -239,6 +239,12 @@ void Engine::Run()
 
 		// To do: improve CallEvent so parameter passing isn't this painful
 		UFunction* funcPlayerCalcView = viewport->Actor() ? FindEventFunction(viewport->Actor(), "PlayerCalcView") : nullptr;
+#ifdef SURREAL_BADGE
+		// On a flight path the path gives the view. The player's own turning of this tick would show for one picture.
+		if (viewport->Actor() && PathActor == viewport->Actor() && viewport->Actor()->bInterpolating())
+			viewport->Actor()->ViewRotation() = PathRotation;
+		PathActor = nullptr;
+#endif
 		if (funcPlayerCalcView)
 		{
 			vecprop->Struct = UObject::Cast<UStructProperty>(funcPlayerCalcView->Properties[1])->Struct;
