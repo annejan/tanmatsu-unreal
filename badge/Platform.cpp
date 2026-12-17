@@ -11,12 +11,58 @@
 #include "Packages/Engine/Actors/Pawn/UPlayerPawn.h"
 #include "Packages/Engine/UViewport.h"
 #include "BadgeStats.h"
+#include "Input.h"
 #include "Engine.h"
 
 
 GameWindow::GameWindow(GameWindowHost* host, RenderAPI api) : Widget(nullptr, WidgetType::Window, api), windowHost(host) { device = RenderDevice::Create(this, api); }
 std::unique_ptr<GameWindow> GameWindow::Create(GameWindowHost* host) { return std::make_unique<GameWindow>(host, RenderAPI::Unspecified); }
-void GameWindow::ProcessEvents() { }
+void (*BadgeInput::Poll)();
+bool BadgeInput::MenuOpen() { return engine->viewport && engine->viewport->bShowWindowsMouse(); }
+static uint8_t SentAs[256]; // The engine's key for each key that is down
+static bool PointerKeys[4]; // Left, up, right, down, as in EInputKey
+void BadgeInput::Key(int key, bool down)
+{
+	const int arrow = key - IK_Left;
+	if (down && SentAs[key]) return; // A repeat
+	if (down && MenuOpen())
+	{
+		if (arrow >= 0 && arrow < 4) { PointerKeys[arrow] = true; return; }
+		SentAs[key] = key == IK_Enter ? IK_LeftMouse : key;
+	}
+	else if (down) SentAs[key] = key;
+	else if (arrow >= 0 && arrow < 4) PointerKeys[arrow] = false;
+	if (!SentAs[key]) return;
+	if (down) engine->OnWindowKeyDown((EInputKey)SentAs[key]);
+	else { engine->OnWindowKeyUp((EInputKey)SentAs[key]); SentAs[key] = 0; }
+}
+
+// Slow at first, to hit a small button, then faster
+static void MovePointer()
+{
+	static float held, restX, restY;
+	static double last;
+	const float elapsed = (float)std::min(std::max(engine->TotalTime - last, 0.0), 0.2);
+	last = engine->TotalTime;
+	if (!BadgeInput::MenuOpen()) for (bool& k : PointerKeys) k = false;
+	const int x = PointerKeys[2] - PointerKeys[0], y = PointerKeys[3] - PointerKeys[1];
+	if (!x && !y) { held = restX = restY = 0.0f; return; }
+	held += elapsed;
+	const float distance = std::min(50.0f + held * 400.0f, 300.0f) * elapsed / 0.6f; // Pixels, by the menu's MouseScale
+	restX += x * distance; restY += y * distance;
+	const int dx = (int)restX, dy = (int)restY;
+	restX -= dx; restY -= dy;
+	if (dx || dy) engine->OnWindowRawMouseMove(dx, dy);
+}
+void BadgeInput::Type(char c) { engine->OnWindowKeyChar(std::string(1, c)); }
+void BadgeInput::Mouse(int dx, int dy) { engine->OnWindowRawMouseMove(dx, dy); }
+int BadgeInput::KeyByName(const char* name)
+{
+	for (int i = 0; i < 256; i++)
+		if (Engine::keynames[i] && strcasecmp(Engine::keynames[i], name) == 0) return i;
+	return -1;
+}
+void GameWindow::ProcessEvents() { if (BadgeInput::Poll) { BadgeInput::Poll(); MovePointer(); } }
 void GameWindow::RunLoop() { }
 void GameWindow::ExitLoop() { }
 bool GameWindow::GetKeyState(EInputKey) { return false; }

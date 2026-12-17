@@ -1020,6 +1020,8 @@ void SoftRenderDevice::DoTile(const TileCommand& c)
 	Sampler s = GetMip(t, 0);
 	if (!s.Data) return;
 	Blend blend = flags == (uint32_t)PF_SubpixelFont ? Blend::Masked : GetBlend(flags);
+	// The text of menus: highlighted and masked. A palette has no alpha but that of its first colour, which is not drawn.
+	if (blend == Blend::Highlighted && !s.Rgba && (flags & PF_Masked)) blend = Blend::Masked;
 	int x0 = std::max(ClipX0, (int)std::ceil(X - 0.5f)), x1 = std::min(ClipX1, (int)std::ceil(X + XL - 0.5f));
 	int y0 = std::max(ClipY0, (int)std::ceil(Y - 0.5f)), y1 = std::min(ClipY1, (int)std::ceil(Y + YL - 0.5f));
 	float us = UL / XL * s.W / t.USize, vs = VL / YL * s.H / t.VSize;

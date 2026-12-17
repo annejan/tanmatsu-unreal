@@ -142,8 +142,10 @@ void Engine::Run()
 	audiodev->InitDevice();
 	render = std::make_unique<RenderSubsystem>(window->GetRenderDevice());
 
+#ifndef SURREAL_BADGE // No window system draws the pointer: the menu does
 	if (engine->LaunchInfo.ue1Version > 219 && !client->StartupFullscreen)
 		viewport->bWindowsMouseAvailable() = true;
+#endif
 
 	window->LockCursor();
 
@@ -1558,6 +1560,18 @@ void Engine::LoadEngineSettings()
 
 void Engine::LoadKeybindings()
 {
+#ifdef SURREAL_BADGE
+	// The game's own keys need a mouse to turn. These are the keys until the player changes them in the menu.
+	if (packages->GetIniValue("user", "Tanmatsu", "Keys").empty())
+	{
+		packages->SetIniValue("user", "Tanmatsu", "Keys", "1");
+		static const char* const keys[][2] = {
+			{ "Left", "TurnLeft" }, { "Right", "TurnRight" }, { "W", "MoveForward" }, { "S", "MoveBackward" }, { "A", "StrafeLeft" }, { "D", "StrafeRight" },
+			{ "Ctrl", "Fire" }, { "Alt", "AltFire" }, { "Space", "Jump" }, { "C", "Duck" }, { "Q", "PrevWeapon" }, { "E", "NextWeapon" },
+			{ "F", "ActivateTranslator" }, { "PageUp", "LookUp" }, { "PageDown", "LookDown" }, { "R", "LookUp" }, { "V", "LookDown" }, { "X", "CenterView" }, { "Home", "CenterView" } };
+		for (const auto& key : keys) packages->SetIniValue("user", "Engine.Input", key[0], key[1]);
+	}
+#endif
 	for (int i = 0; i < 256; i++)
 	{
 		std::string keyname = keynames[i];
