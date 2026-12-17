@@ -20,12 +20,22 @@ void UWaterTexture::UpdateFrame()
 		for (int y = 0; y < height; y++)
 		{
 			const WaterPixel* waterline = &WaterDepth[CurrentWaterDepth][y * width];
+#ifdef SURREAL_BADGE
+			const WaterPixel* up = &WaterDepth[0][(y > 0 ? y - 1 : height - 1) * width];
+			const WaterPixel* down = &WaterDepth[0][(y + 1 < height ? y + 1 : 0) * width];
+#endif
 			uint8_t* destline = pixels + y * width;
 			for (int x = 0; x < width; x++)
 			{
 				// float u = 0.2f * waterline[x].XGradient;
 				// float v = 0.2f * waterline[x].YGradient;
+#ifdef SURREAL_BADGE
+				float xgradient = (waterline[x + 1 < width ? x + 1 : 0].Pressure - waterline[x > 0 ? x - 1 : width - 1].Pressure) * 0.5f;
+				float ygradient = (down[x].Pressure - up[x].Pressure) * 0.5f;
+				vec3 normal = normalize(vec3(-xgradient, 0.2f, -ygradient));
+#else
 				vec3 normal = normalize(vec3(-waterline[x].XGradient, 0.2f, -waterline[x].YGradient));
+#endif
 				destline[x] = (uint8_t)clamp(std::abs(normal.y) * 255.0f + 128.0f, 0.0f, 255.0f);
 			}
 		}
@@ -43,7 +53,9 @@ void UWaterTexture::UpdateWater()
 	uint8_t* pixels = (uint8_t*)mipmap.Data.data();
 
 	WaterDepth[0].resize(width * height);
+#ifndef SURREAL_BADGE
 	WaterDepth[1].resize(width * height);
+#endif
 
 	auto drops = Drops();
 	for (int i = 0, count = NumDrops(); i < count; i++)
@@ -139,6 +151,42 @@ void UWaterTexture::UpdateWater()
 		}
 	}
 
+#ifdef SURREAL_BADGE
+	// Old pressures of the first line, the line above and this line
+	Array<float> lines;
+	lines.resize((size_t)width * 3);
+	float* first = lines.data();
+	float* above = first + width;
+	float* current = above + width;
+	WaterPixel* water = WaterDepth[0].data();
+	for (int x = 0; x < width; x++)
+	{
+		first[x] = water[x].Pressure;
+		above[x] = water[(height - 1) * width + x].Pressure;
+	}
+	for (int y = 0; y < height; y++)
+	{
+		WaterPixel* line = water + y * width;
+		const WaterPixel* below = line + width;
+		for (int x = 0; x < width; x++)
+			current[x] = line[x].Pressure;
+		for (int x = 0; x < width; x++)
+		{
+			float pressure = current[x];
+			float pressureLeft = current[x > 0 ? x - 1 : width - 1];
+			float pressureRight = current[x + 1 < width ? x + 1 : 0];
+			float pressureDown = y + 1 < height ? below[x].Pressure : first[x];
+
+			// The same steps as below with delta = 1
+			float velocity = line[x].Velocity + (-4.0f * pressure + pressureRight + pressureLeft + above[x] + pressureDown) * 0.25f;
+			pressure += velocity;
+			velocity -= 0.005f * pressure;
+			line[x].Velocity = velocity * (1.0f - 0.002f);
+			line[x].Pressure = pressure * 0.999f;
+		}
+		std::swap(above, current);
+	}
+#else
 	int cur = CurrentWaterDepth;
 	int next = (cur + 1) % 2;
 	CurrentWaterDepth = next;
@@ -187,4 +235,5 @@ void UWaterTexture::UpdateWater()
 			destline[x].YGradient = (pressureDown - pressureUp) * 0.5f;
 		}
 	}
+#endif
 }

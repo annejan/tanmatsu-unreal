@@ -250,6 +250,9 @@ void Engine::Run()
 				});
 		}
 
+#ifdef SURREAL_BADGE
+		BadgeCamera();
+#endif
 		UpdateAudio();
 
 		viewport->SetViewportRect(0, 0, engine->window->GetPixelWidth(), engine->window->GetPixelHeight());

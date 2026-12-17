@@ -39,8 +39,10 @@ struct WaterPixel
 {
 	float Pressure = 0.0f;
 	float Velocity = 0.0f;
+#ifndef SURREAL_BADGE
 	float XGradient = 0.0f;
 	float YGradient = 0.0f;
+#endif
 };
 
 class UWaterTexture : public UFractalTexture
@@ -72,6 +74,10 @@ public:
 protected:
 	void UpdateWater();
 
+#ifdef SURREAL_BADGE
+	Array<WaterPixel> WaterDepth[1]; // Updated in place; gradients come from the pressure
+#else
 	Array<WaterPixel> WaterDepth[2];
+#endif
 	int CurrentWaterDepth = 0;
 };

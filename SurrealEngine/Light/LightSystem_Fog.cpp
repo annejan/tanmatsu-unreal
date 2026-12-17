@@ -60,7 +60,13 @@ TextureInfo LightSystem::GetFogmap(UModel* model, int lightmapIndex, const Coord
 	std::unique_ptr<LightmapTexture>& fogtexture = fogtex.second;
 	if (!fogtexture)
 	{
-#if 1 // Float high quality lightmaps
+#ifdef SURREAL_BADGE
+		fogtexture = std::make_unique<LightmapTexture>();
+		fogtexture->Format = TextureFormat::BGRA8;
+		fogtexture->Mip.Width = lmindex.UClamp;
+		fogtexture->Mip.Height = lmindex.VClamp;
+		fogtexture->Mip.Data.resize((size_t)lmindex.UClamp * lmindex.VClamp * 4);
+#elif 1 // Float high quality lightmaps
 		UnrealMipmap fogmip;
 		fogmip.Width = lmindex.UClamp;
 		fogmip.Height = lmindex.VClamp;
@@ -118,7 +124,15 @@ void LightSystem::UpdateFogmapTexture(uint32_t* dest, UModel* model, const Coord
 		builder.AddLight(light, engine->CameraLocation);
 	}
 
-#if 1 // Float high quality lightmaps
+#ifdef SURREAL_BADGE
+	size_t size = (size_t)builder.Width() * builder.Height();
+	const vec4* src = builder.Pixels();
+	for (size_t i = 0; i < size; i++)
+	{
+		auto bits = [](float v) { return (uint32_t)(clamp(v, 0.0f, 1.0f) * 255.0f + 0.5f); };
+		dest[i] = (bits(src[i].a) << 24) | (bits(src[i].r) << 16) | (bits(src[i].g) << 8) | bits(src[i].b);
+	}
+#elif 1 // Float high quality lightmaps
 	size_t size = (size_t)builder.Width() * builder.Height();
 	const vec4* src = builder.Pixels();
 	memcpy(dest, src, size * sizeof(vec4));

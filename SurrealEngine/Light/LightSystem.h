@@ -24,7 +24,12 @@ struct LightmapTexture
 	UnrealMipmap Mip;
 	int LastStaticUpdate = -1;
 	int LastDynamicUpdate = -1;
+#ifdef SURREAL_BADGE
+	int LastUsed = 0;
+	Array<uint32_t> StaticLight; // 10:10:10, only while a dynamic light touches the surface
+#else
 	Array<vec3> StaticLightColors;
+#endif
 };
 
 class VertexLight
@@ -208,6 +213,13 @@ private:
 	void UpdateFogmapTexture(uint32_t* texels, UModel* model, const Coords& mapCoords, int lightMap, UZoneInfo* zoneActor);
 
 	ULevel* Level = nullptr;
+
+#ifdef SURREAL_BADGE
+	void DropOldLightmaps();
+	enum { LightmapBudget = 1024 * 1024 };
+	size_t LightmapBytes = 0;
+	Array<vec3> TempStaticLight;
+#endif
 
 	LightmapBuilder Builder;
 	std::map<uint64_t, std::unique_ptr<LightmapTexture>> lmtextures;

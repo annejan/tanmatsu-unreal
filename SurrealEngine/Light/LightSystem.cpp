@@ -28,6 +28,9 @@ void LightSystem::OnMapLoaded()
 {
 	engine->Level->Light.FogBalls.clear();
 	engine->Level->Light.lmtextures.clear();
+#ifdef SURREAL_BADGE
+	engine->Level->Light.LightmapBytes = 0;
+#endif
 	engine->Level->Light.fogtextures.clear();
 
 	std::set<UActor*> lightset;
@@ -44,9 +47,36 @@ void LightSystem::OnMapLoaded()
 	}
 }
 
+#ifdef SURREAL_BADGE
+void LightSystem::DropOldLightmaps()
+{
+	// Fog is built again for each frame
+	for (auto it = fogtextures.begin(); it != fogtextures.end();)
+		it = it->second.first < FrameCounter - 1 ? fogtextures.erase(it) : std::next(it);
+
+	if (LightmapBytes <= LightmapBudget)
+		return;
+	std::vector<std::pair<int, uint64_t>> old;
+	for (auto& it : lmtextures)
+		if (it.second->LastUsed < FrameCounter - 1)
+			old.push_back({ it.second->LastUsed, it.first });
+	std::sort(old.begin(), old.end());
+	// A bit below the limit, so that this does not sort again in each frame
+	for (size_t i = 0; i < old.size() && LightmapBytes > LightmapBudget * 7 / 8; i++)
+	{
+		auto it = lmtextures.find(old[i].second);
+		LightmapBytes -= it->second->Mip.Data.size();
+		lmtextures.erase(it);
+	}
+}
+#endif
+
 void LightSystem::BeginFrame()
 {
 	FrameCounter++;
+#ifdef SURREAL_BADGE
+	DropOldLightmaps();
+#endif
 
 	LightTree.Lights.clear();
 	for (UActor* actor : engine->Level->Actors)

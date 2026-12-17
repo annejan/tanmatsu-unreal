@@ -26,7 +26,12 @@ void UWetTexture::UpdateFrame()
 				{
 					// Use water as displacement
 
+#ifdef SURREAL_BADGE
+					float xgradient = (waterline[x + 1 < width ? x + 1 : 0].Pressure - waterline[x > 0 ? x - 1 : width - 1].Pressure) * 0.5f;
+					int water = (int)(0.5f * xgradient * width);
+#else
 					int water = (int)(0.5f * waterline[x].XGradient * width);
+#endif
 					int srcx = clamp(x + water, 0, width - 1);
 					destline[x] = srcline[srcx];
 				}

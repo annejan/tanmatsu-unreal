@@ -9,6 +9,9 @@
 #include "MipCache.h"
 #include "SoftRenderDevice.h"
 #include "Utils/CommandLine.h"
+#include "Packages/Engine/Resources/Level/ULevel.h"
+#include "Packages/Engine/Actors/NavigationPoint/UNavigationPoint.h"
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <malloc.h>
@@ -38,14 +41,31 @@ long long BadgeInstructions()
 void BadgeHeap(const char* where)
 {
 	auto m = mallinfo2();
-	fprintf(stderr, "HEAP %-10s %.2f MB\n", where, (m.uordblks + m.hblkhd) / 1048576.0);
+	static auto peak = (long (*)(int))dlsym(RTLD_DEFAULT, "heapcap_peak");
+	fprintf(stderr, "HEAP %-10s %.2f MB, peak %.2f MB\n", where, (m.uordblks + m.hblkhd) / 1048576.0, peak ? peak(1) / 1048576.0 : 0.0);
+}
+
+void BadgeCamera()
+{
+	static const bool on = getenv("BADGE_TOUR") != nullptr;
+	if (!on) return;
+	static std::vector<vec3> spots;
+	if (spots.empty())
+		for (UActor* a : engine->Level->Actors)
+			if (a && UObject::TryCast<UNavigationPoint>(a)) spots.push_back(a->Location());
+	if (spots.empty()) return;
+	size_t stops = (size_t)std::max(1, Frames / 4);
+	size_t stop = FrameNo / 4;
+	engine->CameraLocation = spots[(stop * spots.size() / stops) % spots.size()] + vec3(0.0f, 0.0f, 20.0f);
+	engine->CameraRotation = Rotator(0, (FrameNo % 4) * 16384, 0);
 }
 
 bool BadgeFrame(long long tick, long long draw)
 {
 	static long long t, d;
 	t += tick; d += draw;
-	usleep(20000);
+	static long long worst; worst = std::max(worst, tick + draw);
+	usleep(getenv("BADGE_TOUR") ? 1000 : 20000);
 	if (++FrameNo % 30 == 0)
 	{
 		auto* dev = static_cast<SoftRenderDevice*>(engine->window->GetRenderDevice());
@@ -54,7 +74,8 @@ bool BadgeFrame(long long tick, long long draw)
 		fprintf(stderr, "MIPS %.2f MB held, %ld loads, %.2f MB read\n", MipCache::Held / 1048576.0, MipCache::Loads, MipCache::BytesRead / 1048576.0);
 		MipCache::Loads = 0; MipCache::BytesRead = 0;
 		dev->Count = {};
-		t = d = 0;
+		fprintf(stderr, "WORST %.2f M\n", worst / 1e6);
+		t = d = worst = 0;
 		BadgeHeap("frame");
 		if (!Prefix.empty()) dev->SavePPM((Prefix + std::to_string(FrameNo) + ".ppm").c_str());
 	}

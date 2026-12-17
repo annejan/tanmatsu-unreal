@@ -170,17 +170,59 @@ TextureInfo LightSystem::GetLightmap(UModel* model, int lightmapIndex, const Coo
 
 		if (!lmtexture || lmtexture->Mip.Width != Builder.Width() || lmtexture->Mip.Height != Builder.Height())
 		{
+#ifdef SURREAL_BADGE
+			if (lmtexture)
+				LightmapBytes -= lmtexture->Mip.Data.size();
+			lmtexture = std::make_unique<LightmapTexture>();
+			lmtexture->Format = TextureFormat::BGRA8;
+			lmtexture->Mip.Width = Builder.Width();
+			lmtexture->Mip.Height = Builder.Height();
+			lmtexture->Mip.Data.resize((size_t)lmtexture->Mip.Width * lmtexture->Mip.Height * 4);
+			LightmapBytes += lmtexture->Mip.Data.size();
+#else
 			lmtexture = std::make_unique<LightmapTexture>();
 			lmtexture->Format = TextureFormat::RGBA32_F;
 			lmtexture->Mip.Width = Builder.Width();
 			lmtexture->Mip.Height = Builder.Height();
 			lmtexture->Mip.Data.resize((size_t)lmtexture->Mip.Width * lmtexture->Mip.Height * sizeof(vec4));
+#endif
 		}
 
 		if (dynamicMover)
 		{
 			Builder.SetAmbientLight(zoneActor);
 		}
+#ifdef SURREAL_BADGE
+		else if (lmtexture->LastStaticUpdate != lastStaticUpdate || lmtexture->StaticLight.empty())
+		{
+			Builder.SetAmbientLight(zoneActor);
+			Builder.AddStaticLights(model, lightmapIndex);
+			lmtexture->StaticLight = {};
+			if (!TempDynLightList.empty())
+			{
+				size_t size = (size_t)Builder.Width() * Builder.Height();
+				const vec3* light = Builder.Pixels();
+				lmtexture->StaticLight.resize(size);
+				for (size_t i = 0; i < size; i++)
+				{
+					auto bits = [](float v) { return (uint32_t)(clamp(v, 0.0f, 1.0f) * 1023.0f + 0.5f); };
+					lmtexture->StaticLight[i] = bits(light[i].r) | (bits(light[i].g) << 10) | (bits(light[i].b) << 20);
+				}
+			}
+		}
+		else
+		{
+			TempStaticLight.resize(lmtexture->StaticLight.size());
+			for (size_t i = 0; i < TempStaticLight.size(); i++)
+			{
+				uint32_t v = lmtexture->StaticLight[i];
+				TempStaticLight[i] = vec3((float)(v & 1023), (float)((v >> 10) & 1023), (float)(v >> 20)) * (1.0f / 1023.0f);
+			}
+			Builder.LoadStaticLight(TempStaticLight);
+			if (TempDynLightList.empty())
+				lmtexture->StaticLight = {};
+		}
+#else
 		else if (lmtexture->LastStaticUpdate != lastStaticUpdate)
 		{
 			Builder.SetAmbientLight(zoneActor);
@@ -191,13 +233,24 @@ TextureInfo LightSystem::GetLightmap(UModel* model, int lightmapIndex, const Coo
 		{
 			Builder.LoadStaticLight(lmtexture->StaticLightColors);
 		}
+#endif
 
 		Builder.AddDynamicLights(model, lightmapIndex, TempDynLightList);
 
 		UnrealMipmap& lmmip = lmtexture->Mip;
-		vec4* dest = (vec4*)lmmip.Data.data();
 		const vec3* src = Builder.Pixels();
 		int count = lmmip.Width * lmmip.Height;
+#ifdef SURREAL_BADGE
+		uint8_t* dest = lmmip.Data.data();
+		for (int i = 0; i < count; i++, dest += 4)
+		{
+			dest[0] = (uint8_t)(clamp(src[i].b, 0.0f, 1.0f) * 255.0f + 0.5f);
+			dest[1] = (uint8_t)(clamp(src[i].g, 0.0f, 1.0f) * 255.0f + 0.5f);
+			dest[2] = (uint8_t)(clamp(src[i].r, 0.0f, 1.0f) * 255.0f + 0.5f);
+			dest[3] = 255;
+		}
+#else
+		vec4* dest = (vec4*)lmmip.Data.data();
 		for (int i = 0; i < count; i++)
 		{
 			dest[i].r = std::min(src[i].r, 1.0f);
@@ -205,11 +258,16 @@ TextureInfo LightSystem::GetLightmap(UModel* model, int lightmapIndex, const Coo
 			dest[i].b = std::min(src[i].b, 1.0f);
 			dest[i].a = 1.0f;
 		}
+#endif
 
 		lmtexture->LastStaticUpdate = lastStaticUpdate;
 		lmtexture->LastDynamicUpdate = lastDynamicUpdate;
 		bRealtimeChanged = true;
 	}
+
+#ifdef SURREAL_BADGE
+	lmtexture->LastUsed = FrameCounter;
+#endif
 
 	TextureInfo texinfo;
 	texinfo.bRealtimeChanged = bRealtimeChanged;

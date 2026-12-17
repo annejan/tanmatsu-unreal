@@ -130,18 +130,19 @@ SoftRenderDevice::Sampler SoftRenderDevice::GetMip(const TextureInfo& t, int mip
 void SoftRenderDevice::SampleLight(const TextureInfo& lm, float u, float v, float* out)
 {
 	const UnrealMipmap& m = lm.Mips[0];
-	const vec4* d = (const vec4*)m.Data.data();
+	const uint8_t* d = m.Data.data(); // BGRA
 	u = std::min(std::max(u - 0.5f, 0.0f), (float)(m.Width - 1));
 	v = std::min(std::max(v - 0.5f, 0.0f), (float)(m.Height - 1));
 	int x = (int)u, y = (int)v;
 	int x1 = std::min(x + 1, m.Width - 1), y1 = std::min(y + 1, m.Height - 1);
 	float fx = u - x, fy = v - y;
-	const vec4 &a = d[y * m.Width + x], &b = d[y * m.Width + x1], &c = d[y1 * m.Width + x], &e = d[y1 * m.Width + x1];
-	const float *pa = &a.x, *pb = &b.x, *pc = &c.x, *pe = &e.x;
+	const uint8_t *pa = d + (y * m.Width + x) * 4, *pb = d + (y * m.Width + x1) * 4, *pc = d + (y1 * m.Width + x) * 4, *pe = d + (y1 * m.Width + x1) * 4;
+	static const int order[4] = { 2, 1, 0, 3 };
 	for (int i = 0; i < 4; i++)
 	{
-		float top = pa[i] + (pb[i] - pa[i]) * fx, bot = pc[i] + (pe[i] - pc[i]) * fx;
-		out[i] = top + (bot - top) * fy;
+		int o = order[i];
+		float top = pa[o] + (pb[o] - pa[o]) * fx, bot = pc[o] + (pe[o] - pc[o]) * fx;
+		out[i] = (top + (bot - top) * fy) * (1.0f / 255.0f);
 	}
 }
 
