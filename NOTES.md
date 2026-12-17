@@ -35,6 +35,11 @@ frame. Every run went back to the launcher by itself.
 | 2 | first, with the profiler | 969 ms | 756 ms | 203 ms | 123 ms | 5 of 16 |
 | 3 | first, engine code in PSRAM | 949 ms | 744 ms | 195 ms | 122 ms | 5 of 16 |
 | 4 | `int` conversions fixed | 278 ms | 36 ms | 237 ms | 129 ms | all 16 |
+| 5 | no 64-bit conversion, short pixel loop, float traces | 158 ms | 19 ms | 138 ms | 72 ms | all 16 |
+| 6 | as 5, engine code in PSRAM (`PSRAM_CODE_KB=1328`) | 149 ms | 17 ms | 131 ms | 72 ms | all 16 |
+
+Run 6: 6.7 frames a second; the slowest place 175 ms a frame, the fastest 127,
+the worst single frame 462. The profiler ran in 2 to 6.
 
 Runs 1 to 3 saw fewer places than run 4, so their draw times do not compare.
 Loading takes 27 s: 19 s for the packages, 4 s for the map. PSRAM free after
@@ -46,13 +51,21 @@ all unwind data (70% of the time). Scripts' `int` arguments were 0, and the
 game stayed at "LOADING".
 
 Profile of run 4: 18% was the rasteriser's `float` to 64-bit conversion, 14%
-line traces and sweeps in software `double`. Both are changed after it.
+line traces and sweeps in software `double`. Both are changed in run 5. Profile of run 5: `Raster` 37%, `BspClipper`
+15%, locks (most in malloc and queues) 7%, `SampleLight` 6%, ROM 5%.
+
+After the runs the app is removed from AppFS (other sessions need the room); the
+game data stays in `/sd/unreal`. Only DmDeathFan's files are on the card.
+
+Next, not started: draw on the second core (now idle), a cheaper lightmap
+sample, the 27 s load (callgrind over the load alone, after tanmatsu-gta).
+Not tested on the badge: input, sound, walking, a bigger map.
 
 ## Speed: to try after the first run on the badge
 
 From the GTA 3 session (2026-12-17), measured in that port, not here:
 
-- Engine code in PSRAM and not in flash: 7.0 to 8.2 fps there. An L2 miss costs
+- Done, 6% here: engine code in PSRAM and not in flash: 7.0 to 8.2 fps there. An L2 miss costs
   1305 cycles from flash, 187 from PSRAM (Half-Life's figure). Code to copy:
   `~/Projects/tanmatsu-gta/main/psram_code/` and the ends of its
   `CMakeLists.txt` and `main/CMakeLists.txt`; the pointer goes in
