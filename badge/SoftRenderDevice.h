@@ -1,9 +1,12 @@
 #pragma once
 #include "RenderDevice/RenderDevice.h"
 #include "MaskClipper.h"
+#include "DrawQueue.h"
+#include <memory>
 #include <vector>
 
-// Software renderer for the badge: RGB565, 16-bit depth, no GPU.
+// Software renderer for the badge: RGB565, 16-bit depth, no GPU. The calls of the engine are copied into a queue
+// and drawn on the second core. All is drawn when Unlock returns.
 class SoftRenderDevice : public RenderDevice
 {
 public:
@@ -20,7 +23,7 @@ public:
 	void Draw3DLine(vec4, uint32_t, vec3, vec3) override { }
 	void Draw2DLine(vec4, uint32_t, vec3, vec3) override { }
 	void Draw2DPoint(vec4, uint32_t, float, float, float, float, float) override { }
-	void SetStencilRef(int reference) override { StencilRef = (uint8_t)reference; }
+	void SetStencilRef(int reference) override;
 	void ClearZ() override;
 	void PushHit(const uint8_t*, int) override { }
 	void PopHit(int, bool) override { }
@@ -34,6 +37,8 @@ public:
 	bool SavePPM(const char* filename) const;
 
 	struct { long Surfaces = 0, MeshPolys = 0, Tiles = 0, Pixels = 0; long long RasterTime = 0; } Count; // RasterTime: see BadgeInstructions()
+	static bool SecondCore; // Set before the first device
+	long long WaitTime() { long long t = Queue ? Queue->WaitTime : 0; if (Queue) Queue->WaitTime = 0; return t; } // The engine had to wait this long for the drawing
 	const uint16_t* Pixels() const { return Color.empty() ? nullptr : Color.data(); }
 
 private:
@@ -68,6 +73,41 @@ private:
 		Linear G[10];            // 0 is 1/z, i + 1 is attribute i over z
 	};
 
+	// The commands in the queue. Spans, vertices or points come after the struct.
+	enum class Draw : uint32_t { Clear, ClearZ, Scene, StencilRef, Surface, Polygon, Portal, Tile, EndFlash };
+	struct SceneState
+	{
+		mat4 ToView;
+		float Focal = 200.0f, CenterX = 200.0f, CenterY = 120.0f;
+		int ClipX0 = 0, ClipY0 = 0, ClipX1 = 0, ClipY1 = 0;
+		int XB = 0, YB = 0;
+		vec4 PortalClip;
+	};
+	struct ClearCommand : DrawQueue::Command { uint16_t Color; };
+	struct NumberCommand : DrawQueue::Command { int Number; };
+	struct SceneCommand : DrawQueue::Command { SceneState State; };
+	struct SurfaceCommand : DrawQueue::Command
+	{
+		TextureInfo Tex, Light, Fog; // Without Light or Fog: NumMips is 0
+		Coords MapCoords;
+		vec4 Plane;
+		uint32_t PolyFlags;
+		int NumSpans, NumVertices; // One of both
+		bool Nearest;
+	};
+	struct PolygonCommand : DrawQueue::Command { TextureInfo Tex; uint32_t PolyFlags; int Count; };
+	struct PortalCommand : DrawQueue::Command { StencilPolygonType Kind; vec4 Plane; int Count, Depth; };
+	struct TileCommand : DrawQueue::Command { TextureInfo Tex; float X, Y, XL, YL, U, V, UL, VL; vec4 Color; uint32_t PolyFlags; };
+	struct FlashCommand : DrawQueue::Command { vec4 Scale, Fog; };
+	template<typename T> T* Reserve(Draw type, size_t extra = 0) { return static_cast<T*>(Queue->Reserve((uint32_t)type, sizeof(T) + extra)); }
+
+	void Run(const DrawQueue::Command& c);
+	void DoSurface(const SurfaceCommand& c);
+	void DoPolygon(const PolygonCommand& c);
+	void DoPortal(const PortalCommand& c);
+	void DoTile(const TileCommand& c);
+	void DoFlash(const FlashCommand& c);
+
 	int Clip(Vert* v, int n, int attrs);
 	void Raster(const Vert* v, int n, Shade& s);
 	bool SetLinear(Linear* g, const vec4& plane) const;
@@ -79,16 +119,15 @@ private:
 	static void SampleLight(const TextureInfo& lm, float u, float v, float* rgba);
 	static Blend GetBlend(uint32_t polyFlags);
 
+	std::unique_ptr<DrawQueue> Queue;
+	vec4 FlashScale, FlashFog;
+
+	// What follows belongs to the second core between Lock and Unlock
 	int Width = 0, Height = 0;
 	std::vector<uint16_t> Color;
 	std::vector<uint16_t> Depth;
 	std::vector<uint8_t> Stencil;
 	uint8_t StencilRef = 0;
 
-	SceneNode* Frame = nullptr;
-	mat4 ToView;
-	float Focal = 200.0f, CenterX = 200.0f, CenterY = 120.0f;
-	int ClipX0 = 0, ClipY0 = 0, ClipX1 = 0, ClipY1 = 0;
-	vec4 PortalClip;
-	vec4 FlashScale, FlashFog;
+	SceneState Scene;
 };

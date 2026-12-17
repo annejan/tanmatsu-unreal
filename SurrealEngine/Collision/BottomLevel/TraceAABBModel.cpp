@@ -13,6 +13,41 @@ CollisionHitList TraceAABBModel::Trace(UActor* owner, UModel* model, const dvec3
 	return hits;
 }
 
+#ifdef SURREAL_BADGE
+bool TraceAABBModel::SweepHull(FloatSweep& sweep, const vec3& origin, const BBox& box, const int32_t* planeList, int planeCount)
+{
+	if (!sweep.ClipPlane({ 1.0f, 0.0f, 0.0f, box.max.x - origin.x }) || !sweep.ClipPlane({ -1.0f, 0.0f, 0.0f, origin.x - box.min.x }) ||
+		!sweep.ClipPlane({ 0.0f, 1.0f, 0.0f, box.max.y - origin.y }) || !sweep.ClipPlane({ 0.0f, -1.0f, 0.0f, origin.y - box.min.y }) ||
+		!sweep.ClipPlane({ 0.0f, 0.0f, 1.0f, box.max.z - origin.z }) || !sweep.ClipPlane({ 0.0f, 0.0f, -1.0f, origin.z - box.min.z }))
+		return false;
+
+	static Array<vec4> planes;
+	planes.clear();
+	for (int i = 0; i < planeCount; i++)
+	{
+		const BspNode& node = Model->Nodes[planeList[i] & ~0x4000'0000];
+		const vec4 plane(node.PlaneX, node.PlaneY, node.PlaneZ, node.PlaneW - (node.PlaneX * origin.x + node.PlaneY * origin.y + node.PlaneZ * origin.z));
+		planes.push_back((planeList[i] & 0x4000'0000) ? -plane : plane);
+		if (!sweep.ClipPlane(planes.back()))
+			return false;
+	}
+
+	// Bevel planes at the edges of the hull: see below
+	for (int i = 0; i < planeCount; i++)
+	{
+		const vec4& a = planes[i];
+		for (int j = 0; j < i; j++)
+		{
+			const vec4& b = planes[j];
+			if (a.x * b.x < 0.0f && !sweep.ClipBevel(a, b, { 1.0f, 0.0f, 0.0f })) return false;
+			if (a.y * b.y < 0.0f && !sweep.ClipBevel(a, b, { 0.0f, 1.0f, 0.0f })) return false;
+			if (a.z * b.z < 0.0f && !sweep.ClipBevel(a, b, { 0.0f, 0.0f, 1.0f })) return false;
+		}
+	}
+	return true;
+}
+#endif
+
 static Array<dvec4> planes; // Grr, memory allocations all over this codebase
 
 void TraceAABBModel::Trace(const dvec3 origin, const double tmin, const dvec3 dirNormalized, const double tmax, const dvec3 extents, const bool visibilityOnly, BspNode* node, CollisionHitList& hits)
@@ -22,7 +57,7 @@ void TraceAABBModel::Trace(const dvec3 origin, const double tmin, const dvec3 di
 #ifdef SURREAL_BADGE
 	// The box around the whole sweep, with a margin: what lies outside cannot be hit
 	const vec3 sweepMargin = vec3(extents) + 1.0f;
-	const vec3 sweepStart(origin), sweepEnd(target);
+	const vec3 sweepStart(origin), sweepEnd(target), sweepVector(dirNormalized * tmax);
 	const vec3 sweepMin(std::min(sweepStart.x, sweepEnd.x) - sweepMargin.x, std::min(sweepStart.y, sweepEnd.y) - sweepMargin.y, std::min(sweepStart.z, sweepEnd.z) - sweepMargin.z);
 	const vec3 sweepMax(std::max(sweepStart.x, sweepEnd.x) + sweepMargin.x, std::max(sweepStart.y, sweepEnd.y) + sweepMargin.y, std::max(sweepStart.z, sweepEnd.z) + sweepMargin.z);
 #endif
@@ -54,6 +89,19 @@ void TraceAABBModel::Trace(const dvec3 origin, const double tmin, const dvec3 di
 			bool nearSweep = true;
 #ifdef SURREAL_BADGE
 			nearSweep = bbox.min.x <= sweepMax.x && bbox.max.x >= sweepMin.x && bbox.min.y <= sweepMax.y && bbox.max.y >= sweepMin.y && bbox.min.z <= sweepMax.z && bbox.max.z >= sweepMin.z;
+#endif
+#ifdef SURREAL_BADGE
+			if (nearSweep)
+			{
+				FloatSweep sweep(sweepVector, (float)tmax, vec3(extents));
+				if (SweepHull(sweep, sweepStart, bbox, hullIndexList, hullPlanesCount))
+				{
+					const float t = sweep.HitFraction();
+					if (t >= (float)tmin && t < (float)tmax)
+						hits.push_back({ t, sweep.hitnormal, Owner, node, node });
+				}
+			}
+			nearSweep = false;
 #endif
 			SweepCursor cursor(origin, dirNormalized, tmax, extents);
 			if (nearSweep && cursor.ClipBoxPlanes(bbox))

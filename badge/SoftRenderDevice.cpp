@@ -33,12 +33,16 @@ struct TimeRaster
 #define TIME_RASTER
 #endif
 
+bool SoftRenderDevice::SecondCore = false;
+
 SoftRenderDevice::SoftRenderDevice(Widget* viewport) { Viewport = viewport; }
 
 bool SoftRenderDevice::SupportsTextureFormat(TextureFormat f) { return f == TextureFormat::P8; }
 
 void SoftRenderDevice::Lock(vec4 scale, vec4 fog, vec4 clear, uint8_t*, int*)
 {
+	if (!Queue) Queue = std::make_unique<DrawQueue>(256 * 1024, [this](const DrawQueue::Command& c) { Run(c); }, SecondCore);
+	Queue->Finish();
 	int w = Viewport->GetNativePixelWidth(), h = Viewport->GetNativePixelHeight();
 	if (w != Width || h != Height)
 	{
@@ -49,27 +53,144 @@ void SoftRenderDevice::Lock(vec4 scale, vec4 fog, vec4 clear, uint8_t*, int*)
 	}
 	FlashScale = scale;
 	FlashFog = fog;
-	uint16_t c = pack565(clampi((int)(clear.x * 255), 0, 255), clampi((int)(clear.y * 255), 0, 255), clampi((int)(clear.z * 255), 0, 255));
-	std::fill(Color.begin(), Color.end(), c);
-	ClearZ();
-	StencilRef = 0; // The portals leave the stencil at 0
+	Reserve<ClearCommand>(Draw::Clear)->Color = pack565(clampi((int)(clear.x * 255), 0, 255), clampi((int)(clear.y * 255), 0, 255), clampi((int)(clear.z * 255), 0, 255));
+	Queue->Commit();
 }
 
-void SoftRenderDevice::Unlock(bool) { MipCache::NextFrame(); }
-void SoftRenderDevice::ClearZ() { std::fill(Depth.begin(), Depth.end(), 0); }
+void SoftRenderDevice::Unlock(bool)
+{
+	Queue->Finish();
+	MipCache::NextFrame();
+}
+
+void SoftRenderDevice::ClearZ()
+{
+	Reserve<DrawQueue::Command>(Draw::ClearZ);
+	Queue->Commit();
+}
+
+void SoftRenderDevice::SetStencilRef(int reference)
+{
+	Reserve<NumberCommand>(Draw::StencilRef)->Number = reference;
+	Queue->Commit();
+}
 
 void SoftRenderDevice::SetSceneNode(SceneNode* f)
 {
-	Frame = f;
-	ToView = f->WorldToView * f->ObjectToWorld;
-	Focal = f->FX * 0.5f / std::tan(f->FovAngle * (3.14159265f / 360.0f));
-	CenterX = f->XB + f->FX2;
-	CenterY = f->YB + f->FY2;
-	ClipX0 = clampi(f->XB, 0, Width);
-	ClipY0 = clampi(f->YB, 0, Height);
-	ClipX1 = clampi(f->XB + f->X, 0, Width);
-	ClipY1 = clampi(f->YB + f->Y, 0, Height);
-	PortalClip = f->PortalClip;
+	SceneState& s = *new(&Reserve<SceneCommand>(Draw::Scene)->State) SceneState();
+	s.ToView = f->WorldToView * f->ObjectToWorld;
+	s.Focal = f->FX * 0.5f / std::tan(f->FovAngle * (3.14159265f / 360.0f));
+	s.CenterX = f->XB + f->FX2;
+	s.CenterY = f->YB + f->FY2;
+	s.ClipX0 = clampi(f->XB, 0, Width);
+	s.ClipY0 = clampi(f->YB, 0, Height);
+	s.ClipX1 = clampi(f->XB + f->X, 0, Width);
+	s.ClipY1 = clampi(f->YB + f->Y, 0, Height);
+	s.XB = f->XB;
+	s.YB = f->YB;
+	s.PortalClip = f->PortalClip;
+	Queue->Commit();
+}
+
+void SoftRenderDevice::DrawComplexSurface(SurfaceInfo& s, SurfaceFacet& facet)
+{
+	if (!s.Texture || s.Texture->NumMips == 0 || (s.PolyFlags & PF_Invisible)) return;
+	const int vertices = facet.Spans ? 0 : std::min((int)facet.VertexCount, (int)MaxVerts - 8);
+	if (facet.Spans ? facet.NumSpans == 0 : vertices < 3) return;
+	const int most = (int)((Queue->MaxSize() - sizeof(SurfaceCommand)) / sizeof(PortalSpan));
+	int first = 0;
+	do
+	{
+		const int spans = facet.Spans ? std::min(facet.NumSpans - first, most) : 0;
+		SurfaceCommand* c = Reserve<SurfaceCommand>(Draw::Surface, spans * sizeof(PortalSpan) + vertices * sizeof(vec3));
+		c->Tex = *s.Texture;
+		c->Light = s.LightMap ? *s.LightMap : TextureInfo();
+		c->Fog = s.FogMap && !s.FogMap->Mips[0].Data.empty() ? *s.FogMap : TextureInfo();
+		c->MapCoords = facet.MapCoords;
+		c->Plane = facet.Plane;
+		c->PolyFlags = s.PolyFlags;
+		c->NumSpans = spans;
+		c->NumVertices = vertices;
+		c->Nearest = facet.Nearest;
+		if (spans) memcpy((void*)(c + 1), facet.Spans + first, spans * sizeof(PortalSpan));
+		else if (vertices) memcpy((void*)(c + 1), facet.Vertices, vertices * sizeof(vec3));
+		Queue->Commit();
+		first += spans;
+	} while (first < facet.NumSpans && facet.Spans);
+}
+
+void SoftRenderDevice::DrawGouraudPolygon(TextureInfo& t, const GouraudVertex* pts, int n, uint32_t flags)
+{
+	n = std::min(n, (int)MaxVerts - 8);
+	if (n < 3 || t.NumMips == 0 || (flags & PF_Invisible)) return;
+	PolygonCommand* c = Reserve<PolygonCommand>(Draw::Polygon, n * sizeof(GouraudVertex));
+	c->Tex = t;
+	c->PolyFlags = flags;
+	c->Count = n;
+	memcpy((void*)(c + 1), pts, n * sizeof(GouraudVertex));
+	Queue->Commit();
+}
+
+void SoftRenderDevice::DrawPortalSpans(StencilPolygonType type, const vec4& plane, const PortalSpan* spans, int count, int depth)
+{
+	const int most = (int)((Queue->MaxSize() - sizeof(PortalCommand)) / sizeof(PortalSpan));
+	for (int n; count > 0; count -= n, spans += n)
+	{
+		n = std::min(count, most);
+		PortalCommand* c = Reserve<PortalCommand>(Draw::Portal, n * sizeof(PortalSpan));
+		c->Kind = type;
+		c->Plane = plane;
+		c->Count = n;
+		c->Depth = depth;
+		memcpy((void*)(c + 1), spans, n * sizeof(PortalSpan));
+		Queue->Commit();
+	}
+}
+
+void SoftRenderDevice::DrawTile(TextureInfo& t, float X, float Y, float XL, float YL, float U, float V, float UL, float VL, float, vec4 col, vec4, uint32_t flags)
+{
+	if (t.NumMips == 0 || XL <= 0 || YL <= 0) return;
+	TileCommand* c = Reserve<TileCommand>(Draw::Tile);
+	c->Tex = t;
+	c->X = X; c->Y = Y; c->XL = XL; c->YL = YL;
+	c->U = U; c->V = V; c->UL = UL; c->VL = VL;
+	c->Color = col;
+	c->PolyFlags = flags;
+	Queue->Commit();
+}
+
+void SoftRenderDevice::EndFlash()
+{
+	if (FlashScale == vec4(0.5f, 0.5f, 0.5f, 0.0f) && FlashFog == vec4(0.0f, 0.0f, 0.0f, 0.0f)) return;
+	FlashCommand* c = Reserve<FlashCommand>(Draw::EndFlash);
+	c->Scale = FlashScale;
+	c->Fog = FlashFog;
+	Queue->Commit();
+}
+
+// Portals and the sky use DrawPortalSpans
+void SoftRenderDevice::DrawStencilPolygon(StencilPolygonType, const vec3*, int) { }
+
+// From here on: the second core
+
+void SoftRenderDevice::Run(const DrawQueue::Command& c)
+{
+	TIME_RASTER;
+	switch ((Draw)c.Type)
+	{
+	case Draw::Clear:
+		std::fill(Color.begin(), Color.end(), static_cast<const ClearCommand&>(c).Color);
+		StencilRef = 0; // The portals leave the stencil at 0
+		[[fallthrough]];
+	case Draw::ClearZ: std::fill(Depth.begin(), Depth.end(), 0); break;
+	case Draw::Scene: Scene = static_cast<const SceneCommand&>(c).State; break;
+	case Draw::StencilRef: StencilRef = (uint8_t)static_cast<const NumberCommand&>(c).Number; break;
+	case Draw::Surface: DoSurface(static_cast<const SurfaceCommand&>(c)); break;
+	case Draw::Polygon: DoPolygon(static_cast<const PolygonCommand&>(c)); break;
+	case Draw::Portal: DoPortal(static_cast<const PortalCommand&>(c)); break;
+	case Draw::Tile: DoTile(static_cast<const TileCommand&>(c)); break;
+	case Draw::EndFlash: DoFlash(static_cast<const FlashCommand&>(c)); break;
+	}
 }
 
 SoftRenderDevice::Blend SoftRenderDevice::GetBlend(uint32_t f)
@@ -83,6 +204,9 @@ SoftRenderDevice::Blend SoftRenderDevice::GetBlend(uint32_t f)
 
 int SoftRenderDevice::Clip(Vert* v, int n, int attrs)
 {
+	const float Focal = Scene.Focal, CenterX = Scene.CenterX, CenterY = Scene.CenterY;
+	const int ClipX0 = Scene.ClipX0, ClipY0 = Scene.ClipY0, ClipX1 = Scene.ClipX1, ClipY1 = Scene.ClipY1;
+	const vec4& PortalClip = Scene.PortalClip;
 	float l = (CenterX - ClipX0) / Focal, r = (ClipX1 - CenterX) / Focal;
 	float t = (CenterY - ClipY0) / Focal, b = (ClipY1 - CenterY) / Focal;
 	const float planes[6][4] = {
@@ -472,7 +596,8 @@ void SoftRenderDevice::Row(const Shade& sh, int y, int x0, int x1)
 
 void SoftRenderDevice::Raster(const Vert* v, int n, Shade& s)
 {
-	TIME_RASTER;
+	const float Focal = Scene.Focal, CenterX = Scene.CenterX, CenterY = Scene.CenterY;
+	const int ClipX0 = Scene.ClipX0, ClipY0 = Scene.ClipY0, ClipX1 = Scene.ClipX1, ClipY1 = Scene.ClipY1;
 	float sx[MaxVerts], sy[MaxVerts], iz[MaxVerts];
 	float ymin = 1e9f, ymax = -1e9f;
 	for (int i = 0; i < n; i++)
@@ -524,7 +649,8 @@ void SoftRenderDevice::Raster(const Vert* v, int n, Shade& s)
 // 1/z on the screen of a plane in the world: xyz * p = w
 bool SoftRenderDevice::SetLinear(Linear* g, const vec4& plane) const
 {
-	const mat4& m = ToView;
+	const mat4& m = Scene.ToView;
+	const float Focal = Scene.Focal, CenterX = Scene.CenterX, CenterY = Scene.CenterY;
 	const float x = m[0] * plane.x + m[4] * plane.y + m[8] * plane.z;
 	const float y = m[1] * plane.x + m[5] * plane.y + m[9] * plane.z;
 	const float z = m[2] * plane.x + m[6] * plane.y + m[10] * plane.z;
@@ -537,9 +663,12 @@ bool SoftRenderDevice::SetLinear(Linear* g, const vec4& plane) const
 	return true;
 }
 
-void SoftRenderDevice::DrawPortalSpans(StencilPolygonType type, const vec4& plane, const PortalSpan* spans, int count, int depth)
+void SoftRenderDevice::DoPortal(const PortalCommand& c)
 {
-	TIME_RASTER;
+	const StencilPolygonType type = c.Kind;
+	const vec4& plane = c.Plane;
+	const PortalSpan* spans = (const PortalSpan*)(&c + 1);
+	const int count = c.Count, depth = c.Depth;
 	Linear g;
 	if (type == StencilPolygonType::Decrement && !SetLinear(&g, plane)) return;
 	for (const PortalSpan* s = spans; s != spans + count; s++)
@@ -557,29 +686,29 @@ void SoftRenderDevice::DrawPortalSpans(StencilPolygonType type, const vec4& plan
 	}
 }
 
-void SoftRenderDevice::DrawComplexSurface(SurfaceInfo& s, SurfaceFacet& facet)
+void SoftRenderDevice::DoSurface(const SurfaceCommand& facet)
 {
 	Count.Surfaces++;
-	if (!s.Texture || s.Texture->NumMips == 0 || (s.PolyFlags & PF_Invisible)) return;
 	const vec3 &xa = facet.MapCoords.XAxis, &ya = facet.MapCoords.YAxis;
 	const float ud = dot(xa, facet.MapCoords.Origin), vd = dot(ya, facet.MapCoords.Origin);
-	const TextureInfo& t = *s.Texture;
-	const TextureInfo* lm = s.LightMap;
-	const TextureInfo* fm = s.FogMap && !s.FogMap->Mips[0].Data.empty() ? s.FogMap : nullptr;
+	const TextureInfo& t = facet.Tex;
+	const TextureInfo* lm = facet.Light.NumMips ? &facet.Light : nullptr;
+	const TextureInfo* fm = facet.Fog.NumMips ? &facet.Fog : nullptr;
+	const float CenterX = Scene.CenterX, CenterY = Scene.CenterY;
+	const mat4& ToView = Scene.ToView;
 	Shade shade;
-	shade.Mode = GetBlend(s.PolyFlags);
+	shade.Mode = GetBlend(facet.PolyFlags);
 	shade.Tex = &t;
 	shade.Light = lm;
 	shade.Fog = fm;
 	shade.Attrs = fm ? 6 : lm ? 4 : 2;
 
-	if (facet.Spans)
+	if (facet.NumSpans)
 	{
 		// The plane gives 1/z and the texture coordinates on the screen: no vertices needed
-		TIME_RASTER;
 		if (!SetLinear(&shade.G[0], facet.Plane)) return;
 		const mat4& m = ToView;
-		const float k = 1.0f / Focal;
+		const float k = 1.0f / Scene.Focal;
 		auto attribute = [&](Linear& g, const vec3& axis, float offset, float wrap, float scale)
 		{
 			const float f = 1.0f / scale;
@@ -601,28 +730,28 @@ void SoftRenderDevice::DrawComplexSurface(SurfaceInfo& s, SurfaceFacet& facet)
 		};
 		if (lm) map(&shade.G[3], *lm);
 		if (fm) map(&shade.G[5], *fm);
-		const PortalSpan* end = facet.Spans + facet.NumSpans;
+		const PortalSpan *spans = (const PortalSpan*)(&facet + 1), *end = spans + facet.NumSpans;
 		if (facet.Nearest && shade.Mode == Blend::Opaque && t.Format == TextureFormat::P8 && t.Palette && (lm || !fm))
 		{
-			if (fm) for (const PortalSpan* p = facet.Spans; p != end; p++) NearestRow<true>(shade, p->y, p->x0, p->x1);
-			else for (const PortalSpan* p = facet.Spans; p != end; p++) NearestRow<false>(shade, p->y, p->x0, p->x1);
+			if (fm) for (const PortalSpan* p = spans; p != end; p++) NearestRow<true>(shade, p->y, p->x0, p->x1);
+			else for (const PortalSpan* p = spans; p != end; p++) NearestRow<false>(shade, p->y, p->x0, p->x1);
 		}
 		else if (shade.Mode == Blend::Translucent && t.Format == TextureFormat::P8 && t.Palette && !fm)
-			for (const PortalSpan* p = facet.Spans; p != end; p++) TranslucentRow(shade, p->y, p->x0, p->x1);
+			for (const PortalSpan* p = spans; p != end; p++) TranslucentRow(shade, p->y, p->x0, p->x1);
 		else
 		{
 			shade.Slack = facet.Nearest ? 65535 : 2;
-			for (const PortalSpan* p = facet.Spans; p != end; p++) Row(shade, p->y, p->x0, p->x1);
+			for (const PortalSpan* p = spans; p != end; p++) Row(shade, p->y, p->x0, p->x1);
 		}
 		return;
 	}
 
-	int n = std::min((int)facet.VertexCount, (int)MaxVerts - 8);
-	if (n < 3) return;
+	int n = facet.NumVertices;
+	const vec3* vertices = (const vec3*)(&facet + 1);
 	Vert v[MaxVerts];
 	for (int i = 0; i < n; i++)
 	{
-		const vec3& p = facet.Vertices[i];
+		const vec3& p = vertices[i];
 		vec3 q = (ToView * vec4(p, 1.0f)).xyz();
 		float u = dot(xa, p) - ud, w = dot(ya, p) - vd;
 		v[i].x = q.x; v[i].y = q.y; v[i].z = q.z;
@@ -638,19 +767,20 @@ void SoftRenderDevice::DrawComplexSurface(SurfaceInfo& s, SurfaceFacet& facet)
 	if (n >= 3) Raster(v, n, shade);
 }
 
-void SoftRenderDevice::DrawGouraudPolygon(TextureInfo& t, const GouraudVertex* pts, int n, uint32_t flags)
+void SoftRenderDevice::DoPolygon(const PolygonCommand& c)
 {
 	Count.MeshPolys++;
-	if (t.NumMips == 0 || (flags & PF_Invisible)) return;
-	n = std::min(n, (int)MaxVerts - 8);
-	if (n < 3) return;
+	const TextureInfo& t = c.Tex;
+	const GouraudVertex* pts = (const GouraudVertex*)(&c + 1);
+	const uint32_t flags = c.PolyFlags;
+	int n = c.Count;
 	Vert v[MaxVerts];
 	bool fog = false;
 	bool useFog = (flags & (PF_RenderFog | PF_Translucent | PF_Modulated)) == PF_RenderFog;
 	for (int i = 0; i < n; i++)
 	{
 		const GouraudVertex& p = pts[i];
-		vec3 q = (ToView * vec4(p.Point, 1.0f)).xyz();
+		vec3 q = (Scene.ToView * vec4(p.Point, 1.0f)).xyz();
 		v[i] = { q.x, q.y, q.z, { p.UV.x, p.UV.y, p.Light.x, p.Light.y, p.Light.z, p.Fog.x, p.Fog.y, p.Fog.z, p.Fog.w } };
 		if (useFog && p.Fog.w > 0.0f) fog = true;
 	}
@@ -665,18 +795,17 @@ void SoftRenderDevice::DrawGouraudPolygon(TextureInfo& t, const GouraudVertex* p
 	if (n >= 3) Raster(v, n, shade);
 }
 
-// Portals and the sky use DrawPortalSpans
-void SoftRenderDevice::DrawStencilPolygon(StencilPolygonType, const vec3*, int) { }
-
-void SoftRenderDevice::DrawTile(TextureInfo& t, float X, float Y, float XL, float YL, float U, float V, float UL, float VL, float, vec4 col, vec4, uint32_t flags)
+void SoftRenderDevice::DoTile(const TileCommand& c)
 {
-	TIME_RASTER;
 	Count.Tiles++;
-	if (t.NumMips == 0 || !Frame || XL <= 0 || YL <= 0) return;
+	const TextureInfo& t = c.Tex;
+	const float X = c.X + Scene.XB, Y = c.Y + Scene.YB, XL = c.XL, YL = c.YL, U = c.U, V = c.V, UL = c.UL, VL = c.VL;
+	const vec4& col = c.Color;
+	const uint32_t flags = c.PolyFlags;
+	const int ClipX0 = Scene.ClipX0, ClipY0 = Scene.ClipY0, ClipX1 = Scene.ClipX1, ClipY1 = Scene.ClipY1;
 	Sampler s = GetMip(t, 0);
 	if (!s.Data) return;
 	Blend blend = flags == (uint32_t)PF_SubpixelFont ? Blend::Masked : GetBlend(flags);
-	X += Frame->XB; Y += Frame->YB;
 	int x0 = std::max(ClipX0, (int)std::ceil(X - 0.5f)), x1 = std::min(ClipX1, (int)std::ceil(X + XL - 0.5f));
 	int y0 = std::max(ClipY0, (int)std::ceil(Y - 0.5f)), y1 = std::min(ClipY1, (int)std::ceil(Y + YL - 0.5f));
 	float us = UL / XL * s.W / t.USize, vs = VL / YL * s.H / t.VSize;
@@ -736,9 +865,9 @@ void SoftRenderDevice::DrawTile(TextureInfo& t, float X, float Y, float XL, floa
 	}
 }
 
-void SoftRenderDevice::EndFlash()
+void SoftRenderDevice::DoFlash(const FlashCommand& flash)
 {
-	if (FlashScale == vec4(0.5f, 0.5f, 0.5f, 0.0f) && FlashFog == vec4(0.0f, 0.0f, 0.0f, 0.0f)) return;
+	const vec4 &FlashScale = flash.Scale, &FlashFog = flash.Fog;
 	int k = clampi((int)(FlashScale.x * 512.0f), 0, 256);
 	int fr = clampi((int)(FlashFog.x * 255), 0, 255), fg = clampi((int)(FlashFog.y * 255), 0, 255), fb = clampi((int)(FlashFog.z * 255), 0, 255);
 	if (k == 256 && !(fr | fg | fb)) return;

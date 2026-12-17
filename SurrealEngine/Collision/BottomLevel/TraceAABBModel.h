@@ -145,6 +145,61 @@ private:
 		bool nohit = false;
 	};
 
+#ifdef SURREAL_BADGE
+	// The same sweep in float: the P4 has no double in hardware. All places are relative to the
+	// start of the sweep, so that the numbers stay small, and the first plane that shows a miss ends it.
+	struct FloatSweep
+	{
+		FloatSweep(const vec3& sweep, float tmax, const vec3& extents) : end(sweep), tmax(tmax), extents(extents) { }
+
+		// False: no hit
+		bool ClipPlane(const vec4& plane)
+		{
+			const float pushout = std::abs(plane.x * extents.x) + std::abs(plane.y * extents.y) + std::abs(plane.z * extents.z);
+			const float dist0 = -plane.w;
+			const float front = -(plane.x * end.x + plane.y * end.y + plane.z * end.z); // dist0 - dist1
+			float dist = dist0 - pushout;
+			if (front > 0.0f && dist >= -pushout && dist < 0.0f)
+				dist = 0.0f;
+			if (front > 0.00001f)
+			{
+				const float t = dist / front;
+				if (t > tstart)
+				{
+					tstart = t;
+					hitnormal = plane.xyz();
+				}
+			}
+			else if (front < -0.00001f)
+				tend = std::min(dist / front, tend);
+			else if (dist0 > pushout && dist0 - front > pushout)
+				return false;
+			return tstart < tend;
+		}
+
+		bool ClipBevel(const vec4& plane0, const vec4& plane1, const vec3& direction)
+		{
+			const vec3 n0 = plane0.xyz(), n1 = plane1.xyz();
+			if (dot(cross(direction, n0), cross(direction, n1)) <= 0.00001f) return true;
+			vec3 line = cross(n0, n1);
+			const float length2 = dot(line, line);
+			if (length2 < 0.000001f) return true;
+			const vec3 point = (plane0.w * cross(n1, line) + plane1.w * cross(line, n0)) / length2;
+			vec3 normal = normalize(cross(direction, line));
+			if (dot(n0, normal) < 0.0f) normal = -normal;
+			return ClipPlane(vec4(normal, dot(point, normal)));
+		}
+
+		float HitFraction() const { return tstart > -1.0f && tend > 0.0f ? std::max(tstart * tmax - 0.1f, 0.0f) : tmax; }
+
+		vec3 end;
+		float tstart = -1.0f, tend = 2.0f, tmax;
+		vec3 extents;
+		vec3 hitnormal = { 0.0f };
+	};
+	bool SweepHull(FloatSweep& sweep, const vec3& origin, const BBox& box, const int32_t* planeList, int planeCount);
+#endif
+
 	UActor* Owner = nullptr;
 	UModel* Model = nullptr;
 };

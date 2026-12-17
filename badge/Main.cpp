@@ -88,6 +88,7 @@ int main(int argc, char** argv)
 	if (argc < 4) { fprintf(stderr, "usage: %s <game folder> <map> <frames> [picture prefix]\n", argv[0]); return 2; }
 	Frames = atoi(argv[3]);
 	if (argc > 4) Prefix = argv[4];
+	SoftRenderDevice::SecondCore = getenv("BADGE_SECOND_CORE") != nullptr;
 	try
 	{
 		Array<std::string> args;

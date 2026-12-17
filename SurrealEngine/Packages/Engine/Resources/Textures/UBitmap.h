@@ -1,6 +1,9 @@
 #pragma once
 
 #include "Packages/Core/UObject.h"
+#ifdef SURREAL_BADGE
+#include <atomic>
+#endif
 
 class UPalette;
 class USound;
@@ -25,19 +28,20 @@ public:
 	UnrealMipmap& operator=(UnrealMipmap&&) = default;
 	~UnrealMipmap();
 
-	const uint8_t* Pixels(); // Loads if needed. Valid until the next call to Pixels() for another mip.
-	bool HasPixels() const { return !Data.empty() || FileSize != 0; }
+	const uint8_t* Pixels(); // Loads if needed. Valid until the end of the frame, on both cores.
+	bool HasPixels() const { return FileSize != 0 || !Data.empty(); }
 
 	class Package* Source = nullptr;
 	uint32_t FileOffset = 0;
 	uint32_t FileSize = 0;
-	uint32_t LastUsed = 0;
 	struct CacheSlot // Belongs to one object: not copied
 	{
 		CacheSlot() = default;
 		CacheSlot(const CacheSlot&) { }
 		CacheSlot& operator=(const CacheSlot&) { return *this; }
 		bool Cached = false;
+		std::atomic<uint32_t> LastUsed{ 0 };
+		std::atomic<const uint8_t*> Ready{ nullptr }; // The pixels in memory: two cores read them
 	} Slot;
 #else
 	const uint8_t* Pixels() { return Data.data(); }
