@@ -141,11 +141,11 @@ static void fop(uint32_t i) {
 }
 
 // The vector instructions: read from the disassembly (RVSIM_PIE=<objdump -d | grep esp.>), done as the ESP32-P4's
-// manual says. RVSIM_SATURATE=1: additions stop at the ends of the number, otherwise they wrap: a program for
-// the older chip must not depend on it.
+// manual says. RVSIM_SATURATE=1: results stop at the ends of the number, otherwise they wrap. The badge's chip
+// stops in vmul.u16 (seen there): a program should give the same with both.
 typedef union { uint8_t b[16]; uint16_t h[8]; int16_t sh[8]; uint32_t w[4]; } Vec;
 static Vec q[8];
-static uint32_t sar;
+static uint32_t sar, sar_bytes;
 static int saturate;
 typedef struct { char name[24]; char kind[5]; int v[5]; int n; } Pie;
 static Pie* pie;         // one for each half-word of RAM, or none
@@ -183,18 +183,21 @@ static void vector(void) {
     if (IS("vst.128.ip")) { memcpy(at(x[v[1]] & ~15u, 16, 1), &q[v[0]], 16); x[v[1]] += v[2]; return; }
     if (IS("vldbc.16.ip")) { uint16_t t; memcpy(&t, at(x[v[1]] & ~1u, 2, 0), 2); for (int k = 0; k < 8; ++k) q[v[0]].h[k] = t; x[v[1]] += v[2]; return; }
     if (IS("ldxq.32")) { memcpy(&q[v[0]].w[v[3]], at(x[v[2]] + q[v[1]].h[v[4]] * 4u, 4, 0), 4); return; }
+    if (IS("movx.w.sar.bytes")) { sar_bytes = x[v[0]] & 15; return; }
+    if (IS("src.q")) { uint8_t two[32]; memcpy(two, &q[v[1]], 16); memcpy(two + 16, &q[v[2]], 16); memcpy(&q[v[0]], two + sar_bytes, 16); return; }
     if (IS("zero.q")) { memset(&q[v[0]], 0, 16); return; }
     Vec r, a = q[v[0]], b = q[v[1]], c = q[p->n > 2 && p->kind[2] == 'q' ? v[2] : 0];
     if (IS("vzip.16")) { for (int k = 0; k < 4; ++k) { r.h[k * 2] = a.h[k]; r.h[k * 2 + 1] = b.h[k]; c.h[k * 2] = a.h[k + 4]; c.h[k * 2 + 1] = b.h[k + 4]; } q[v[0]] = r; q[v[1]] = c; return; }
     if (IS("vunzip.16")) { for (int k = 0; k < 4; ++k) { r.h[k] = a.h[k * 2]; r.h[k + 4] = b.h[k * 2]; c.h[k] = a.h[k * 2 + 1]; c.h[k + 4] = b.h[k * 2 + 1]; } q[v[0]] = r; q[v[1]] = c; return; }
     if (IS("vunzip.8")) { for (int k = 0; k < 8; ++k) { r.b[k] = a.b[k * 2]; r.b[k + 8] = b.b[k * 2]; c.b[k] = a.b[k * 2 + 1]; c.b[k + 8] = b.b[k * 2 + 1]; } q[v[0]] = r; q[v[1]] = c; return; }
     for (int k = 0; k < 8; ++k) {
-        if (IS("vmul.u16")) r.h[k] = ((uint32_t)b.h[k] * c.h[k]) >> sar;
-        else if (IS("vmul.s16")) r.h[k] = ((int32_t)b.sh[k] * c.sh[k]) >> sar;
+        if (IS("vmul.u16")) { const uint32_t m = ((uint32_t)b.h[k] * c.h[k]) >> sar; r.h[k] = saturate && m > 65535 ? 65535 : m; }
+        else if (IS("vmul.s16")) r.h[k] = fit(((int32_t)b.sh[k] * c.sh[k]) >> sar, -32768, 32767);
         else if (IS("vadd.s16")) r.h[k] = fit(b.sh[k] + c.sh[k], -32768, 32767);
         else if (IS("vsub.s16")) r.h[k] = fit(b.sh[k] - c.sh[k], -32768, 32767);
         else if (IS("vsadds.s16")) r.h[k] = fit(b.sh[k] + (int16_t)x[v[2]], -32768, 32767);
         else if (IS("vmin.s16")) r.h[k] = b.sh[k] < c.sh[k] ? b.sh[k] : c.sh[k];
+        else if (IS("vmax.s16")) r.h[k] = b.sh[k] > c.sh[k] ? b.sh[k] : c.sh[k];
         else if (IS("vmin.u16")) r.h[k] = b.h[k] < c.h[k] ? b.h[k] : c.h[k];
         else if (IS("vcmp.gt.u16")) r.h[k] = b.h[k] > c.h[k] ? 65535 : 0;
         else if (IS("andq")) r.h[k] = b.h[k] & c.h[k];

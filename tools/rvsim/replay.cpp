@@ -8,13 +8,13 @@
 #undef private
 #include "MipCache.h"
 #include "SimdRow.h"
+#include "SimdWater.h"
 #include "Packages/Engine/Resources/Level/UModel.h"
 #include <cstdio>
 #include <cstdlib>
 
-size_t MipCache::Budget, MipCache::Held, MipCache::BytesRead;
-long MipCache::Loads;
-long long MipCache::LoadTime;
+size_t MipCache::Budget, MipCache::Held;
+std::atomic<uint32_t> MipCache::Loads, MipCache::BytesRead, MipCache::LoadTime;
 void MipCache::NextFrame() { }
 long long BadgeInstructions() { return 0; }
 void SoftRenderDevice::Capture(const DrawQueue::Command&) { }
@@ -23,6 +23,7 @@ DrawQueue::DrawQueue(size_t, std::function<void(const Command&)>, bool) { }
 DrawQueue::Command* DrawQueue::Reserve(uint32_t, size_t) { return nullptr; }
 void DrawQueue::Commit() { }
 void DrawQueue::Finish() { }
+void DrawQueue::FinishTo(uint32_t) { }
 
 #ifdef __riscv
 extern "C" {
@@ -43,6 +44,8 @@ void* malloc(size_t n) // Never freed
 	return (void*)p;
 }
 void free(void*) { }
+void* memalign(size_t, size_t n) { return malloc(n); } // At most 128
+void* aligned_alloc(size_t, size_t n) { return malloc(n); }
 int printf(const char* text, ...) { __builtin_va_list l; __builtin_va_start(l, text); for (const char* c = text; *c; c++) if (*c == '%') { call(1, __builtin_va_arg(l, uint32_t)); } call(2, (uint32_t)text); return 0; }
 int puts(const char* text) { call(2, (uint32_t)text); return 0; }
 void abort() { call(2, (uint32_t)"abort"); call(0, 0); for (;;) { } }
@@ -53,6 +56,8 @@ __attribute__((naked, section(".text.start"))) void _start() { __asm__(".option 
 void* operator new(size_t n) { return malloc(n); }
 void* operator new[](size_t n) { return malloc(n); }
 void operator delete(void*) noexcept { }
+void* operator new(size_t n, std::align_val_t) { return malloc(n); }
+void operator delete(void*, std::align_val_t) noexcept { }
 void operator delete(void*, size_t) noexcept { }
 void operator delete[](void*) noexcept { }
 static void count(bool on) { call(on ? 3 : 4, 0); }
@@ -83,9 +88,13 @@ extern "C" int draw(uint8_t* image, const char* picture)
 	d.Buffer.assign(pixels, 0);
 	d.Depth.assign(pixels, 0);
 	d.Stencil.assign(pixels, 0);
+	d.BareWords = (d.Width + 31) / 32;
+	d.Bare.assign((size_t)d.BareWords * d.Height, 0);
 	d.Color = d.Buffer.data();
 #ifdef __riscv
 	call(1, SimdRow::Works());
+	alignas(16) static int16_t water[5][32];
+	SimdWater::Step(water[0], water[1], water[2] + 8, water[3], water[4], 8); // Tests itself
 #endif
 	count(true);
 	for (uint32_t at = 0; at < head[0];)

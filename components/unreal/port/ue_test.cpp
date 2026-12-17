@@ -20,10 +20,15 @@
 #include "Packages/Engine/Resources/Level/ULevel.h"
 #include "Packages/Engine/Actors/NavigationPoint/UNavigationPoint.h"
 #include <algorithm>
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
+#include "bsp/display.h"
+#include "esp_cache.h"
 #include "esp_heap_caps.h"
+#include "esp_lcd_mipi_dsi.h"
 #include "esp_timer.h"
+#include "esp_freertos_hooks.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "tpk_crashlog.h"
@@ -45,6 +50,48 @@ namespace
 	uint32_t PresentUs;
 	int ScriptErrors;
 	bool Flyby, FlybyDone;
+	uintptr_t PanelBuffers[2];
+	size_t PanelBytes;
+	std::atomic<uint32_t> SyncUs, SyncsSkipped;
+}
+
+// The PPA and the panel's driver each put the whole panel buffer (768 KB) in step with the cache for each picture. Only
+// the PPA writes there and only the panel reads, so once the first pictures are out there is nothing in the cache.
+extern "C" esp_err_t __real_esp_cache_msync(void* address, size_t size, int flags);
+extern "C" esp_err_t __wrap_esp_cache_msync(void* address, size_t size, int flags)
+{
+	for (uintptr_t buffer : PanelBuffers)
+		if (buffer && (uintptr_t)address - buffer < PanelBytes && ue_frames > 4) { SyncsSkipped++; return ESP_OK; }
+	const int64_t t = esp_timer_get_time();
+	const esp_err_t result = __real_esp_cache_msync(address, size, flags);
+	SyncUs += (uint32_t)(esp_timer_get_time() - t);
+	return result;
+}
+
+// Who runs on the second core? Asked in each tick.
+static struct { TaskHandle_t Task; uint32_t Ticks; } Runners[12];
+static void IRAM_ATTR CountRunner()
+{
+	const TaskHandle_t now = xTaskGetCurrentTaskHandle();
+	for (auto& r : Runners)
+	{
+		if (!r.Task) r.Task = now;
+		if (r.Task == now) { r.Ticks++; return; }
+	}
+}
+
+static void FindPanelBuffers()
+{
+	esp_lcd_panel_handle_t panel = nullptr;
+	void *a = nullptr, *b = nullptr;
+	size_t width = 0, height = 0;
+	bsp_display_color_format_t format = {};
+	bsp_display_endianness_t order = {};
+	if (bsp_display_get_parameters(&width, &height, &format, &order) != ESP_OK || bsp_display_get_panel(&panel) != ESP_OK ||
+		esp_lcd_dpi_panel_get_frame_buffer(panel, 2, &a, &b) != ESP_OK) return;
+	PanelBytes = width * height * 2;
+	PanelBuffers[0] = (uintptr_t)a;
+	PanelBuffers[1] = (uintptr_t)b;
 }
 
 long long BadgeInstructions() { return esp_timer_get_time(); } // Microseconds here
@@ -95,6 +142,7 @@ bool BadgeFrame(long long tick, long long draw)
 		s = esp_timer_get_time() - s;
 		engine->lastTime += s; EndUs += s; last += s;
 	}
+	if (ue_frames == 0) esp_register_freertos_tick_hook_for_cpu(CountRunner, 1);
 	ue_frames = ue_frames + 1;
 	tpk_crashlog_progress();
 	if (ue_frames == 1 && ue_profile_drawing) tpk_profiler_start(xTaskGetHandle("ue-draw"), 1);
@@ -121,6 +169,19 @@ static void Report()
 		tpk_sdlog_printf("UE result: %s, %d frames, %.2f frames a second; average frame %.1f ms: tick %.1f ms, draw %.1f ms of which waiting for the second core %.1f ms; second core %.1f ms, card %.1f ms, present %.1f ms, %u pixels; frame p10 %.1f p50 %.1f p90 %.1f worst %.1f ms\n",
 			Flyby ? FlybyDone ? "castle flyby complete" : "castle flyby cut short" : n == TurnFrames * Stops ? "tour complete" : "tour cut short", n, (n - 1) * 1e6 / wall, wall / 1e3 / (n - 1), tick / 1e3 / n, draw / 1e3 / n, wait / 1e3 / n, raster / 1e3 / n, load / 1e3 / n, present / 1e3 / n, (unsigned)(pixels / n),
 			Percentile(all, 10) / 1e3, Percentile(all, 50) / 1e3, Percentile(all, 90) / 1e3, all.back() / 1e3);
+	if (n)
+	{
+		static const char* const names[] = { "clear", "clear depth", "scene", "stencil", "surfaces", "meshes", "portals", "tiles", "flash", "present", "textures" };
+		std::string line = "UE second core:";
+		for (int i = 0; i < 11; i++) { char text[48]; snprintf(text, sizeof(text), " %s %.2f", names[i], SoftRenderDevice::TypeTime[i] / 1e3 / n); line += text; }
+		tpk_sdlog_printf("%s ms a frame\n", line.c_str());
+	}
+	esp_deregister_freertos_tick_hook_for_cpu(CountRunner, 1);
+	std::string runners;
+	for (auto& r : Runners)
+		if (r.Task) runners += std::string(" ") + pcTaskGetName(r.Task) + " " + std::to_string(r.Ticks);
+	tpk_sdlog_printf("UE ticks on the second core:%s\n", runners.c_str());
+	if (n) tpk_sdlog_printf("UE cache: %.2f ms of syncs a frame, %u skipped\n", SyncUs / 1e3 / n, (unsigned)SyncsSkipped);
 	if (FILE* f = fopen((Folder + "/frames.csv").c_str(), "w"))
 	{
 		fprintf(f, "frame,wall_us,tick_us,draw_us,raster_us,wait_us,load_us,present_us,pixels,surfaces,meshes,loads,read_kb\n");
@@ -133,6 +194,7 @@ static void Report()
 	}
 }
 
+
 extern "C" int ue_speed_test(const char* folder, const char* map, int seconds)
 {
 	Folder = folder;
@@ -141,6 +203,7 @@ extern "C" int ue_speed_test(const char* folder, const char* map, int seconds)
 	Times = (FrameTime*)heap_caps_calloc(MaxFrames, sizeof(FrameTime), MALLOC_CAP_SPIRAM);
 	for (uint16_t*& p : Pictures) p = tpk_display_alloc_buffer(400, 240);
 	if (!Times || !Pictures[0] || !Pictures[1] || tpk_display_init(400, 240) != ESP_OK) { tpk_sdlog_printf("UE no memory for the test\n"); return 1; }
+	FindPanelBuffers();
 	setenv("HOME", folder, 1);
 	SoftRenderDevice::SecondCore = true;
 	SoftRenderDevice::Present = [](uint16_t* picture)

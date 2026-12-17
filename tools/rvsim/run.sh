@@ -17,12 +17,13 @@ mkdir -p "$out/gen"
 { echo "#pragma once"; sed -n '/^enum class TextureFormat/,/^};/p' "$engine/SurrealEngine/Packages/Engine/Resources/Textures/UBitmap.h"; } > "$out/gen/TextureFormat.h"
 { echo "#pragma once"; sed -n "$(grep -n 'PF_Translucent *= 0x' "$engine/SurrealEngine/Packages/Engine/Resources/Level/UModel.h" | cut -d: -f1),/^};/p" "$engine/SurrealEngine/Packages/Engine/Resources/Level/UModel.h" | sed '1i enum { PF_Invisible = 1, PF_Masked = 2,'; } > "$out/gen/PolyFlags.h"
 INC="-I $src/shim -I $out/gen -I $engine/badge/shim -I $engine/badge -I $engine/SurrealEngine"
-COMMON="-std=gnu++20 -O2 -w -DSURREAL_BADGE -DNOSSE -DESP_PLATFORM -include $src/shim/Precomp.h"
+COMMON="-std=gnu++20 -g -O2 -w -DSURREAL_BADGE -DNOSSE -DESP_PLATFORM -include $src/shim/Precomp.h"
 [ "$out/rvsim" -nt "$src/rvsim.c" ] || gcc -O2 -fno-strict-aliasing -o "$out/rvsim" "$src/rvsim.c" -lm
 MARCH=${RV_MARCH:--march=rv32imafc_zicsr_zifencei_zaamo_zalrsc_xesploop_xespv2p1}
 "$GCC" $MARCH -mabi=ilp32f -c "$engine/badge/SimdRow.S" -o "$out/SimdRow.o"
+"$GCC" $MARCH -mabi=ilp32f -c "$engine/badge/SimdWater.S" -o "$out/SimdWater.o"
 "$GCC" $COMMON $MARCH -mabi=ilp32f -fsigned-char -fno-math-errno -fno-jump-tables -ffunction-sections -fno-threadsafe-statics \
-    "$out/SimdRow.o" $engine/badge/SimdRow.cpp -DSURREAL_BADGE_SIMD -nostartfiles -Wl,-Ttext-segment=0x10000000 -Wl,--gc-sections -Wl,-e,_start --specs=nosys.specs $INC "$src/replay.cpp" "$SOURCE" "$engine/SurrealEngine/Math/mat.cpp" -o "$out/replay.elf" > "$out/rv.log" 2>&1 || { grep -E 'error|undefined' "$out/rv.log" | head -20; exit 1; }
+    "$out/SimdRow.o" "$out/SimdWater.o" "$engine/badge/SimdWater.cpp" $engine/badge/SimdRow.cpp -DSURREAL_BADGE_SIMD -nostartfiles -Wl,-Ttext-segment=0x10000000 -Wl,--gc-sections -Wl,-e,_start --specs=nosys.specs $INC "$src/replay.cpp" "$SOURCE" "$engine/SurrealEngine/Math/mat.cpp" -o "$out/replay.elf" > "$out/rv.log" 2>&1 || { grep -E 'error|undefined' "$out/rv.log" | head -20; exit 1; }
 "${GCC%g++}objdump" -d "$out/replay.elf" | grep "esp\." > "$out/pie.txt"
 export RVSIM_PIE=pie.txt
 g++ $COMMON -m32 -msse2 -mfpmath=sse $INC "$engine/badge/SimdRow.cpp" "$src/replay.cpp" "$SOURCE" "$engine/SurrealEngine/Math/mat.cpp" -o "$out/replay"

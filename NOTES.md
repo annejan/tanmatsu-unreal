@@ -85,6 +85,28 @@ worst 216. Script errors 0.
 After run 12, PC and simulator only: surfaces drawn with the vector
 instructions, 105.0 to 67.8 M instructions over six captured pictures.
 
+Runs 13 to 24, the same flyby:
+
+| Run | Change | Frames a second |
+|---|---|---|
+| 13 | vector rows: the self-test failed on the chip, so the plain loop drew | 13.30 |
+| 14 | fire and water on the second core; vector rows right, but not used (the depth was not aligned) | 12.78 |
+| 15 | depth on a multiple of 16; the drawing thread spins 2 ms before it sleeps | 14.82 |
+| 17 | light maps in two buffers, so no wait in the middle of a frame; back faces rejected; water with vectors; light of flickering lamps kept for each lamp | 16.71 |
+| 18 | the panel's buffers are not put in step with the cache: 0.1 ms, no more | 16.82 |
+| 20 | only pixels that nothing covers are cleared (5.4 ms); flames of the logo with vectors | 17.90 |
+| 21 | less set-up for each 16 pixels | 18.54 |
+| 22 | visibility: stop when the screen is full, a ball round each surface, no box test for branches under 16 nodes (4 ms of the engine's core, which then waited) | 18.60 |
+| 24 | the engine makes animated textures while it waits for the second core | 19.66 |
+
+Run 24: 1016 frames, 50.9 ms: tick 14.9, draw 36.0 of which 4.4 waiting; second
+core 49.1 (surfaces 36.8, tiles 3.3, meshes 2.6, textures 2.5, portals 2.3).
+p10 30.9, p50 46.3, p90 74.2. Frames 730 to 1016 have 260 to 490 surfaces and
+take about 75 ms, on both cores.
+
+No gain: the prefetcher of the second cache (autoload) over all PSRAM: 18.63
+after a miss, 18.28 after both, 18.60 without it.
+
 ### What the vector work taught
 
 - The picture is drawn in rows of 11.5 pixels on average: the set-up of a row
@@ -226,6 +248,14 @@ must be measured on the SD card.
 
 ## Lessons for the skill
 
+- `esp.vmul.u16` on the P4's revision 1.x gives 65535 when the product does not fit; the manual for newer chips lets you think it wraps. Mask before you multiply, and let a simulator try both. Source: badge/SimdRow.S, tools/rvsim `RVSIM_SATURATE`. Badge: yes. Belongs: symptoms/6-slow.md.
+- PIE instructions, cycles on the badge with all data in the first cache: nearly all 1; a load or `vmul` whose result the next instruction needs 2; `vmul` and then `ldxq.32` 4 for both; a taken branch 3; `fadd.s` 2, or 4 when each needs the last; 16 textured, lit pixels 296. Source: tools/ue_bench.cpp. Badge: yes. Belongs: symptoms/6-slow.md.
+- `std::vector` and `malloc` in PSRAM give multiples of 4: vector code that tests the alignment and falls back does so without a word. Log which loop runs. Badge: yes. Belongs: symptoms/6-slow.md.
+- To clear a 400x240 picture and its depth costs 5.4 ms a frame (384 KB through the cache). In a game with closed rooms mark pixels as bare and clear only what nothing covers. Source: SoftRenderDevice `Cover`, `Settle`. Badge: yes. Belongs: symptoms/6-slow.md.
+- `tpk_profiler` can show an old place of a task: 10% of the samples of a drawing thread sat in `xTaskNotifyGive`, and a tick hook that counts `xTaskGetCurrentTaskHandle()` showed that the display task took 1%. Time each kind of work with `esp_timer` as well. Badge: yes. Belongs: diagnostics.md.
+- A thread that sleeps between pieces of work costs both cores a lock each time. Spin about 2 ms first. Source: badge/DrawQueue.cpp. Badge: yes (part of 12.8 to 14.8 fps). Belongs: symptoms/6-slow.md.
+- With the work split over two cores, look at which core waits after each change: 4 ms less on the one that waits gives nothing. Move small independent jobs (animated textures) to whoever is waiting, with a claim flag. Source: SoftRenderDevice `FinishLast`. Badge: yes. Belongs: symptoms/6-slow.md.
+- The L2 prefetcher (`Cache_Enable_L2_Cache_Autoload`) over all PSRAM gained nothing here. Badge: yes. Belongs: symptoms/dead-ends.md.
 - Measure a 3D engine's memory while the camera goes over the whole map, not at the spawn point: NyLeve was 22.7 MB standing still and 31.8 MB peak on the tour. Source: badge/Main.cpp `BadgeCamera`. Badge: no. Belongs: storage-memory.md.
 - Build the PC prototype with `-m32`: pointers have the size of the P4's, and an LD_PRELOAD with a heap limit shows if a map fits. Source: badge/heapcap.c. Badge: no. Belongs: diagnostics.md.
 - Unreal levels hold a Brush actor with model and polygons for each editor brush; the game does not need them. Source: Package.cpp `LoadExportObject`. Badge: no. Belongs: storage-memory.md.
