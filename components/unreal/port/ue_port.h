@@ -1,0 +1,15 @@
+// SPDX-FileCopyrightText: 2026 Anne Jan Brouwer
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+#include <stdbool.h>
+#ifdef __cplusplus
+extern "C" {
+#endif
+/// Run the speed test: load `map`, fly through it for `seconds`, write the
+/// frame times and pictures to `folder`. Returns 0 when all went well.
+int ue_speed_test(const char* folder, const char* map, int seconds);
+/// Frames made since the start.
+extern volatile unsigned ue_frames;
+#ifdef __cplusplus
+}
+#endif

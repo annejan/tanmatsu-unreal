@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SurrealEngine (the fork's branch "tanmatsu") for the ESP32-P4: the same
+# sources as badge/CMakeLists.txt, with port/ in place of badge/Main.cpp.
+set(ROOT ${CMAKE_CURRENT_LIST_DIR}/../../SurrealEngine)
+file(READ ${ROOT}/CMakeLists.txt UPSTREAM)
+string(REGEX MATCH "set\\(SURREALCOMMON_SOURCES[^)]*\\)" LIST_TEXT "${UPSTREAM}")
+string(REGEX MATCHALL "SurrealEngine/[A-Za-z0-9_/]+\\.cpp" SOURCES "${LIST_TEXT}")
+list(FILTER SOURCES EXCLUDE REGEX "/(RenderDevice|Audio|Video|UI|Editor|Commandlet|Compiler)/|GameWindow|LauncherSettings|App\\.cpp|/Main[A-Z]|CrashReporter")
+list(TRANSFORM SOURCES PREPEND ${ROOT}/)
+idf_component_register(
+	SRCS port/ue_test.cpp port/ue_libc.c
+		${ROOT}/badge/Platform.cpp ${ROOT}/badge/SoftRenderDevice.cpp ${ROOT}/badge/MipCache.cpp ${SOURCES}
+		${ROOT}/Thirdparty/MurmurHash3/MurmurHash3.cpp ${ROOT}/Thirdparty/miniz/miniz.c
+		${ROOT}/Thirdparty/kissfft/kiss_fft.c ${ROOT}/Thirdparty/kissfft/kiss_fftr.c
+	INCLUDE_DIRS port
+	PRIV_INCLUDE_DIRS ${ROOT}/badge/shim ${ROOT}/badge ${ROOT}/SurrealEngine ${ROOT}/Thirdparty ${ROOT}/Thirdparty/miniz
+	PRIV_REQUIRES esp_timer heap lwip pthread fatfs tpk_display tpk_sdlog tpk_crashlog tpk_profiler
+	LDFRAGMENTS linker.lf
+)
+target_compile_definitions(${COMPONENT_LIB} PRIVATE SURREAL_BADGE UNIX _UNIX PATH_MAX=1024)
+target_compile_options(${COMPONENT_LIB} PRIVATE -w -fno-math-errno $<$<COMPILE_LANGUAGE:CXX>:-std=gnu++20>)
+target_precompile_headers(${COMPONENT_LIB} PRIVATE $<$<COMPILE_LANGUAGE:CXX>:${ROOT}/SurrealEngine/Precomp.h>)
+# What runs in each frame is built for speed, the rest for size.
+foreach(src ${SOURCES} ${ROOT}/badge/SoftRenderDevice.cpp)
+	if(src MATCHES "/(Render|Light|VM|Collision|Math|badge)/|/GC/|Package/NameString")
+		set_source_files_properties(${src} TARGET_DIRECTORY ${COMPONENT_LIB} PROPERTIES COMPILE_OPTIONS "-O2")
+	endif()
+endforeach()

@@ -1,0 +1,11 @@
+# The engine's zero-initialised arrays go to PSRAM.
+[scheme:ue_extram_bss]
+entries:
+    bss -> extern_ram
+    common -> extern_ram
+
+[mapping:unreal]
+archive: libunreal.a
+entries:
+    if ESP_ALLOW_BSS_SEG_EXTERNAL_MEMORY = y:
+        * (ue_extram_bss)

@@ -1,3 +1,7 @@
 /SurrealEngine/
 /build*/
 /run/
+managed_components
+sdkconfig_*
+.IDF_PATH
+/badgelink

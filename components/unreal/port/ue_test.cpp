@@ -1,0 +1,154 @@
+// SPDX-FileCopyrightText: 2026 Anne Jan Brouwer
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// The speed test: what badge/Main.cpp does on a PC, with times in place of
+// instruction counts. The camera stands on path nodes all over the level and
+// turns a full circle on each, 15 degrees a frame, as a player would look
+// around. Each frame's times go to frames.csv at the end.
+#include "Precomp.h"
+#include "Engine.h"
+#include "GameFolder.h"
+#include "LauncherSettings.h"
+#include "GameWindow.h"
+#include "BadgeStats.h"
+#include "MipCache.h"
+#include "SoftRenderDevice.h"
+#include "Utils/CommandLine.h"
+#include "Packages/Engine/Resources/Level/ULevel.h"
+#include "Packages/Engine/Actors/NavigationPoint/UNavigationPoint.h"
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include "esp_heap_caps.h"
+#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "tpk_crashlog.h"
+#include "tpk_display.h"
+#include "tpk_sdlog.h"
+#include "ue_port.h"
+
+extern "C" { volatile unsigned ue_frames; }
+
+namespace
+{
+	struct FrameTime { uint32_t Tick, Draw, Raster, Present; uint32_t Pixels; uint16_t Surfaces, Meshes, Loads, ReadKB; };
+	enum { MaxFrames = 4000, TurnFrames = 24, Stops = 16 };
+	FrameTime* Times;
+	std::string Folder;
+	int64_t StartUs, EndUs, SecondsUs;
+	uint16_t* Pictures[2];
+	int NextPicture;
+}
+
+long long BadgeInstructions() { return esp_timer_get_time(); } // Microseconds here
+
+void BadgeHeap(const char* where)
+{
+	tpk_sdlog_printf("UE heap %s at %lld ms: PSRAM %u free, least %u; internal %u free\n", where, esp_timer_get_time() / 1000,
+		(unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM), (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_SPIRAM),
+		(unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
+	tpk_sdlog_sync();
+	tpk_crashlog_progress();
+}
+
+void BadgeCamera()
+{
+	static std::vector<vec3> spots;
+	if (spots.empty())
+		for (UActor* a : engine->Level->Actors)
+			if (a && UObject::TryCast<UNavigationPoint>(a)) spots.push_back(a->Location());
+	if (spots.empty()) return;
+	size_t stop = (ue_frames / TurnFrames) % Stops;
+	engine->CameraLocation = spots[(stop * spots.size() / Stops) % spots.size()] + vec3(0.0f, 0.0f, 20.0f);
+	engine->CameraRotation = Rotator(0, (int)(ue_frames % TurnFrames) * (65536 / TurnFrames), 0);
+}
+
+bool BadgeFrame(long long tick, long long draw)
+{
+	auto* dev = static_cast<SoftRenderDevice*>(engine->window->GetRenderDevice());
+	if (!StartUs) { StartUs = esp_timer_get_time(); EndUs = StartUs + SecondsUs; }
+
+	int64_t t = esp_timer_get_time();
+	const int w = engine->window->GetPixelWidth(), h = engine->window->GetPixelHeight();
+	uint16_t* picture = Pictures[NextPicture];
+	NextPicture ^= 1;
+	while (tpk_display_picture_busy(picture)) vTaskDelay(1);
+	if (dev->Pixels()) memcpy(picture, dev->Pixels(), (size_t)w * h * 2);
+	tpk_display_present_async(picture);
+	uint32_t present = (uint32_t)(esp_timer_get_time() - t);
+
+	if (Times && ue_frames < MaxFrames)
+		Times[ue_frames] = { (uint32_t)tick, (uint32_t)draw, (uint32_t)dev->Count.RasterTime, present, (uint32_t)dev->Count.Pixels,
+			(uint16_t)dev->Count.Surfaces, (uint16_t)dev->Count.MeshPolys, (uint16_t)MipCache::Loads, (uint16_t)(MipCache::BytesRead / 1024) };
+	dev->Count = {};
+	MipCache::Loads = 0; MipCache::BytesRead = 0;
+
+	if (ue_frames % 96 == 5)
+	{
+		dev->SavePPM((Folder + "/shot" + std::to_string(ue_frames / 96) + ".ppm").c_str());
+		BadgeHeap("frame");
+	}
+	ue_frames = ue_frames + 1;
+	tpk_crashlog_progress();
+	vTaskDelay(1); // The idle task of this core
+	return esp_timer_get_time() < EndUs;
+}
+
+static uint32_t Percentile(std::vector<uint32_t>& v, int p) { return v.empty() ? 0 : v[std::min(v.size() - 1, v.size() * p / 100)]; }
+
+static void Report()
+{
+	const int n = std::min<int>(ue_frames, MaxFrames);
+	std::vector<uint32_t> all;
+	uint64_t tick = 0, draw = 0, raster = 0, present = 0, pixels = 0;
+	for (int i = 0; i < n; i++)
+	{
+		const FrameTime& f = Times[i];
+		all.push_back(f.Tick + f.Draw + f.Present);
+		tick += f.Tick; draw += f.Draw; raster += f.Raster; present += f.Present; pixels += f.Pixels;
+	}
+	std::sort(all.begin(), all.end());
+	if (n)
+		tpk_sdlog_printf("UE result: %d frames; average tick %.1f ms, draw %.1f ms of which raster %.1f ms, present %.1f ms, %u pixels; frame p10 %.1f p50 %.1f p90 %.1f worst %.1f ms\n",
+			n, tick / 1e3 / n, draw / 1e3 / n, raster / 1e3 / n, present / 1e3 / n, (unsigned)(pixels / n),
+			Percentile(all, 10) / 1e3, Percentile(all, 50) / 1e3, Percentile(all, 90) / 1e3, all.back() / 1e3);
+	if (FILE* f = fopen((Folder + "/frames.csv").c_str(), "w"))
+	{
+		fprintf(f, "frame,tick_us,draw_us,raster_us,present_us,pixels,surfaces,meshes,loads,read_kb\n");
+		for (int i = 0; i < n; i++)
+		{
+			const FrameTime& t = Times[i];
+			fprintf(f, "%d,%u,%u,%u,%u,%u,%u,%u,%u,%u\n", i, (unsigned)t.Tick, (unsigned)t.Draw, (unsigned)t.Raster, (unsigned)t.Present, (unsigned)t.Pixels, t.Surfaces, t.Meshes, t.Loads, t.ReadKB);
+		}
+		fclose(f);
+	}
+}
+
+extern "C" int ue_speed_test(const char* folder, const char* map, int seconds)
+{
+	Folder = folder;
+	SecondsUs = (int64_t)seconds * 1000000;
+	Times = (FrameTime*)heap_caps_calloc(MaxFrames, sizeof(FrameTime), MALLOC_CAP_SPIRAM);
+	for (uint16_t*& p : Pictures) p = tpk_display_alloc_buffer(400, 240);
+	if (!Times || !Pictures[0] || !Pictures[1] || tpk_display_init(400, 240) != ESP_OK) { tpk_sdlog_printf("UE no memory for the test\n"); return 1; }
+	setenv("HOME", folder, 1);
+	try
+	{
+		Array<std::string> args;
+		args.push_back(std::string("--url=") + map);
+		static CommandLine cmd(args);
+		commandline = &cmd;
+		LauncherSettings::Get().Games.SearchList.push_back(folder);
+		GameFolderSelection::UpdateList();
+		BadgeHeap("start");
+		// Never destroyed: the badge restarts after the test
+		Engine* e = new Engine(GameFolderSelection::GetLaunchInfo(0));
+		e->Run();
+	}
+	catch (const std::exception& e) { tpk_sdlog_printf("UE EXCEPTION %s\n", e.what()); Report(); return 1; }
+	catch (...) { tpk_sdlog_printf("UE EXCEPTION of an unknown type\n"); Report(); return 1; }
+	Report();
+	BadgeHeap("end");
+	return 0;
+}
