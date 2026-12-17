@@ -38,6 +38,9 @@ The app repository waits until the game is fully playable (the human, 2026-12-17
   for one picture, up to 5 degrees, until the path set it back. The path now gives the view (Engine.cpp, `PathRotation`);
   version 28. Frame times add less: a model of the two cores gives steps that are 18% too long or short at the 5th and
   95th percentile, and smoothing the game's clock improved that to 13 to 16% only, so it is not done.
+- Version 27, badge: Esc arrives. The game then stopped: "Package.NewObject called with a null objclass". The card had no
+  `System/UBrowser.u`, which the Multiplayer menu needs; the same folder on the PC gives the same error. Version 28
+  writes "Missing game file: <name>" to the log.
 - To do: saving (light maps and other data that this build drops are missing for the save file), settings kept after
   quitting, sound, music, level changes, long play and its memory, the 27 s load, a screen when there is no game data.
 
