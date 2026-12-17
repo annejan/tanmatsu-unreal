@@ -1,5 +1,6 @@
 #include "Precomp.h"
 #include "MipCache.h"
+#include "BadgeStats.h"
 #include "Packages/Engine/Resources/Textures/UBitmap.h"
 #include "Package/PackageManager.h"
 #include "Package/PackageStream.h"
@@ -10,6 +11,7 @@ size_t MipCache::Budget = 2560 * 1024;
 size_t MipCache::Held = 0;
 long MipCache::Loads = 0;
 size_t MipCache::BytesRead = 0;
+long long MipCache::LoadTime = 0;
 
 static std::vector<UnrealMipmap*> Cached;
 static uint32_t Frame = 1;
@@ -38,6 +40,7 @@ const uint8_t* UnrealMipmap::Pixels()
 	if (!Data.empty() || FileSize == 0)
 		return Data.data();
 
+	long long start = BadgeInstructions();
 	while (!Cached.empty() && MipCache::Held + FileSize > MipCache::Budget)
 	{
 		size_t oldest = 0;
@@ -55,5 +58,6 @@ const uint8_t* UnrealMipmap::Pixels()
 	MipCache::Held += FileSize;
 	MipCache::Loads++;
 	MipCache::BytesRead += FileSize;
+	MipCache::LoadTime += BadgeInstructions() - start;
 	return Data.data();
 }

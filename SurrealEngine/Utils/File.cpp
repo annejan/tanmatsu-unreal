@@ -4,6 +4,9 @@
 #include "Utils/UTF16.h"
 #include "Utils/StrTools.h"
 #include "Utils/AlignedAlloc.h"
+#ifdef ESP_PLATFORM
+#include "tpk_crashlog.h"
+#endif
 #ifdef WIN32
 #include <Windows.h>
 #include <Shlwapi.h>
@@ -277,6 +280,9 @@ private:
 			if (n <= 0) { filled = 0; Exception::Throw("read failed"); }
 			filled += n;
 		}
+#ifdef ESP_PLATFORM
+		tpk_crashlog_progress(); // A slow load is not a stall
+#endif
 	}
 
 	int fd;

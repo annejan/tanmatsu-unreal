@@ -21,9 +21,10 @@ static const float DepthScale = 65535.0f;
 // Adds the time of a block to the pixel work. On the PC a reading is a system call: not there.
 struct TimeRaster
 {
-	long long& Sum; long long Start = BadgeInstructions();
+	// Less the reads from the card in it
+	long long& Sum; long long Start = BadgeInstructions() - MipCache::LoadTime;
 	TimeRaster(long long& sum) : Sum(sum) { }
-	~TimeRaster() { Sum += BadgeInstructions() - Start; }
+	~TimeRaster() { Sum += BadgeInstructions() - MipCache::LoadTime - Start; }
 };
 #define TIME_RASTER TimeRaster timeRaster(Count.RasterTime)
 #else

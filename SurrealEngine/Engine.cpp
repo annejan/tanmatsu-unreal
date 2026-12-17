@@ -130,7 +130,9 @@ void Engine::Run()
 	LogMessage("Loaded Engine settings");
 	LoadKeybindings();
 	LogMessage("Loaded key bindings");
+#ifndef SURREAL_BADGE // Reads 42 MB
 	LogGamePackageSHA1Sums();
+#endif
 
 #ifdef SURREAL_BADGE
 	BadgeHeap("packages");
@@ -353,6 +355,7 @@ void Engine::Run()
 	LogMessage("Shutting down...");
 	window->UnlockCursor();
 
+#ifndef SURREAL_BADGE // The speed test leaves the settings on the card as they are
 	LogMessage("Saving configurations...");
 	if (packages->MissingSESystemIni())
 	{
@@ -363,6 +366,7 @@ void Engine::Run()
 	}
 	packages->SetIniValue("System", "Engine.SurrealWindowSystem", "WindowSystem", windowingSystemName);
 	packages->SaveAllIniFiles();
+#endif
 
 	LogMessage("Closing window...");
 	CloseWindow();

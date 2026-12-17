@@ -9,4 +9,5 @@ public:
 	static size_t Held;
 	static long Loads;
 	static size_t BytesRead;
+	static long long LoadTime; // see BadgeInstructions()
 };
