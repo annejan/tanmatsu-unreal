@@ -28,20 +28,21 @@
 #include "freertos/task.h"
 #include "tpk_crashlog.h"
 #include "tpk_display.h"
+#include "tpk_profiler.h"
 #include "tpk_sdlog.h"
 #include "ue_port.h"
 
-extern "C" { volatile unsigned ue_frames; }
+extern "C" { volatile unsigned ue_frames; bool ue_profile_drawing; }
 
 namespace
 {
-	struct FrameTime { uint32_t Wall, Tick, Draw, Raster, Load, Present; uint32_t Pixels; uint16_t Surfaces, Meshes, Loads, ReadKB; };
+	struct FrameTime { uint32_t Wall, Tick, Draw, Raster, Wait, Load, Present; uint32_t Pixels; uint16_t Surfaces, Meshes, Loads, ReadKB; };
 	enum { MaxFrames = 4000, TurnFrames = 24, Stops = 16 };
 	FrameTime* Times;
 	std::string Folder;
 	int64_t StartUs, EndUs, SecondsUs;
 	uint16_t* Pictures[2];
-	int NextPicture;
+	uint32_t PresentUs;
 	int ScriptErrors;
 	bool Flyby, FlybyDone;
 }
@@ -79,21 +80,11 @@ bool BadgeFrame(long long tick, long long draw)
 	last = now;
 	if (!StartUs) { StartUs = now; EndUs = now + SecondsUs; }
 
-	int64_t t = esp_timer_get_time();
-	const int w = engine->window->GetPixelWidth(), h = engine->window->GetPixelHeight();
-	uint16_t* picture = Pictures[NextPicture];
-	NextPicture ^= 1;
-	while (tpk_display_picture_busy(picture)) vTaskDelay(1);
-	if (dev->Pixels()) memcpy(picture, dev->Pixels(), (size_t)w * h * 2);
-	if (ue_leaving) vTaskDelay(portMAX_DELAY); // The app restarts: the PPA must be idle
-	tpk_display_present_async(picture);
-	uint32_t present = (uint32_t)(esp_timer_get_time() - t);
-
+	// The pixel work is that of the picture before this one
+	const auto& drawn = dev->Last;
 	if (Times && ue_frames < MaxFrames)
-		Times[ue_frames] = { wall, (uint32_t)tick, (uint32_t)draw, (uint32_t)dev->Count.RasterTime, (uint32_t)MipCache::LoadTime, present, (uint32_t)dev->Count.Pixels,
-			(uint16_t)dev->Count.Surfaces, (uint16_t)dev->Count.MeshPolys, (uint16_t)MipCache::Loads, (uint16_t)(MipCache::BytesRead / 1024) };
-	dev->Count = {};
-	MipCache::Loads = 0; MipCache::BytesRead = 0; MipCache::LoadTime = 0;
+		Times[ue_frames] = { wall, (uint32_t)tick, (uint32_t)draw, (uint32_t)drawn.RasterTime, (uint32_t)drawn.WaitTime, (uint32_t)drawn.LoadTime, PresentUs, (uint32_t)drawn.Pixels,
+			(uint16_t)drawn.Surfaces, (uint16_t)drawn.MeshPolys, (uint16_t)drawn.Loads, (uint16_t)(drawn.BytesRead / 1024) };
 
 	if (ue_frames % 96 == 5)
 	{
@@ -106,6 +97,7 @@ bool BadgeFrame(long long tick, long long draw)
 	}
 	ue_frames = ue_frames + 1;
 	tpk_crashlog_progress();
+	if (ue_frames == 1 && ue_profile_drawing) tpk_profiler_start(xTaskGetHandle("ue-draw"), 1);
 	if (ue_frames % 16 == 0) vTaskDelay(1); // The idle task of this core
 	if (Flyby) FlybyDone = BadgeFlybyDone();
 	return !(Flyby ? FlybyDone : ue_frames >= TurnFrames * Stops) && esp_timer_get_time() < EndUs;
@@ -117,25 +109,25 @@ static void Report()
 {
 	const int n = std::min<int>(ue_frames, MaxFrames);
 	std::vector<uint32_t> all;
-	uint64_t wall = 0, tick = 0, draw = 0, raster = 0, load = 0, present = 0, pixels = 0;
+	uint64_t wall = 0, tick = 0, draw = 0, raster = 0, wait = 0, load = 0, present = 0, pixels = 0;
 	for (int i = 0; i < n; i++)
 	{
 		const FrameTime& f = Times[i];
 		if (i) all.push_back(f.Wall);
-		wall += f.Wall; load += f.Load; tick += f.Tick; draw += f.Draw; raster += f.Raster; present += f.Present; pixels += f.Pixels;
+		wall += f.Wall; load += f.Load; tick += f.Tick; draw += f.Draw; raster += f.Raster; wait += f.Wait; present += f.Present; pixels += f.Pixels;
 	}
 	std::sort(all.begin(), all.end());
 	if (n > 1)
-		tpk_sdlog_printf("UE result: %s, %d frames, %.2f frames a second; average frame %.1f ms: tick %.1f ms, draw %.1f ms of which raster %.1f ms and card %.1f ms, present %.1f ms, %u pixels; frame p10 %.1f p50 %.1f p90 %.1f worst %.1f ms\n",
-			Flyby ? FlybyDone ? "castle flyby complete" : "castle flyby cut short" : n == TurnFrames * Stops ? "tour complete" : "tour cut short", n, (n - 1) * 1e6 / wall, wall / 1e3 / (n - 1), tick / 1e3 / n, draw / 1e3 / n, raster / 1e3 / n, load / 1e3 / n, present / 1e3 / n, (unsigned)(pixels / n),
+		tpk_sdlog_printf("UE result: %s, %d frames, %.2f frames a second; average frame %.1f ms: tick %.1f ms, draw %.1f ms of which waiting for the second core %.1f ms; second core %.1f ms, card %.1f ms, present %.1f ms, %u pixels; frame p10 %.1f p50 %.1f p90 %.1f worst %.1f ms\n",
+			Flyby ? FlybyDone ? "castle flyby complete" : "castle flyby cut short" : n == TurnFrames * Stops ? "tour complete" : "tour cut short", n, (n - 1) * 1e6 / wall, wall / 1e3 / (n - 1), tick / 1e3 / n, draw / 1e3 / n, wait / 1e3 / n, raster / 1e3 / n, load / 1e3 / n, present / 1e3 / n, (unsigned)(pixels / n),
 			Percentile(all, 10) / 1e3, Percentile(all, 50) / 1e3, Percentile(all, 90) / 1e3, all.back() / 1e3);
 	if (FILE* f = fopen((Folder + "/frames.csv").c_str(), "w"))
 	{
-		fprintf(f, "frame,wall_us,tick_us,draw_us,raster_us,load_us,present_us,pixels,surfaces,meshes,loads,read_kb\n");
+		fprintf(f, "frame,wall_us,tick_us,draw_us,raster_us,wait_us,load_us,present_us,pixels,surfaces,meshes,loads,read_kb\n");
 		for (int i = 0; i < n; i++)
 		{
 			const FrameTime& t = Times[i];
-			fprintf(f, "%d,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u\n", i, (unsigned)t.Wall, (unsigned)t.Tick, (unsigned)t.Draw, (unsigned)t.Raster, (unsigned)t.Load, (unsigned)t.Present, (unsigned)t.Pixels, t.Surfaces, t.Meshes, t.Loads, t.ReadKB);
+			fprintf(f, "%d,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u\n", i, (unsigned)t.Wall, (unsigned)t.Tick, (unsigned)t.Draw, (unsigned)t.Raster, (unsigned)t.Wait, (unsigned)t.Load, (unsigned)t.Present, (unsigned)t.Pixels, t.Surfaces, t.Meshes, t.Loads, t.ReadKB);
 		}
 		fclose(f);
 	}
@@ -150,6 +142,17 @@ extern "C" int ue_speed_test(const char* folder, const char* map, int seconds)
 	for (uint16_t*& p : Pictures) p = tpk_display_alloc_buffer(400, 240);
 	if (!Times || !Pictures[0] || !Pictures[1] || tpk_display_init(400, 240) != ESP_OK) { tpk_sdlog_printf("UE no memory for the test\n"); return 1; }
 	setenv("HOME", folder, 1);
+	SoftRenderDevice::SecondCore = true;
+	SoftRenderDevice::Present = [](uint16_t* picture)
+	{
+		const int64_t t = esp_timer_get_time();
+		if (ue_leaving) vTaskDelay(portMAX_DELAY); // The app restarts: the PPA must be idle
+		if (picture) tpk_display_present_async(picture);
+		uint16_t* next = picture == Pictures[0] ? Pictures[1] : Pictures[0];
+		while (tpk_display_picture_busy(next)) vTaskDelay(1);
+		PresentUs = (uint32_t)(esp_timer_get_time() - t);
+		return next;
+	};
 	try
 	{
 		Logger::Get()->SetCallback([](const LogMessageLine& line)

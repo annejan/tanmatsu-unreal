@@ -9,7 +9,7 @@ list(FILTER SOURCES EXCLUDE REGEX "/(RenderDevice|Audio|Video|UI|Editor|Commandl
 list(TRANSFORM SOURCES PREPEND ${ROOT}/)
 idf_component_register(
 	SRCS port/ue_test.cpp port/ue_libc.c
-		${ROOT}/badge/Platform.cpp ${ROOT}/badge/SoftRenderDevice.cpp ${ROOT}/badge/MipCache.cpp ${SOURCES}
+		${ROOT}/badge/Platform.cpp ${ROOT}/badge/SoftRenderDevice.cpp ${ROOT}/badge/SimdRow.cpp ${ROOT}/badge/SimdRow.S ${ROOT}/badge/MaskClipper.cpp ${ROOT}/badge/DrawQueue.cpp ${ROOT}/badge/MipCache.cpp ${SOURCES}
 		${ROOT}/Thirdparty/MurmurHash3/MurmurHash3.cpp ${ROOT}/Thirdparty/miniz/miniz.c
 		${ROOT}/Thirdparty/kissfft/kiss_fft.c ${ROOT}/Thirdparty/kissfft/kiss_fftr.c
 	INCLUDE_DIRS port
@@ -17,11 +17,11 @@ idf_component_register(
 	PRIV_REQUIRES esp_timer heap lwip pthread fatfs tpk_display tpk_sdlog tpk_crashlog tpk_profiler
 	LDFRAGMENTS linker.lf
 )
-target_compile_definitions(${COMPONENT_LIB} PRIVATE SURREAL_BADGE UNIX _UNIX PATH_MAX=1024)
+target_compile_definitions(${COMPONENT_LIB} PRIVATE SURREAL_BADGE SURREAL_BADGE_SIMD UNIX _UNIX PATH_MAX=1024)
 target_compile_options(${COMPONENT_LIB} PRIVATE -w -fsigned-char -fno-math-errno $<$<COMPILE_LANGUAGE:CXX>:-std=gnu++20>)
 target_precompile_headers(${COMPONENT_LIB} PRIVATE $<$<COMPILE_LANGUAGE:CXX>:${ROOT}/SurrealEngine/Precomp.h>)
 # What runs in each frame is built for speed, the rest for size.
-foreach(src ${SOURCES} ${ROOT}/badge/SoftRenderDevice.cpp)
+foreach(src ${SOURCES} ${ROOT}/badge/SoftRenderDevice.cpp ${ROOT}/badge/MaskClipper.cpp)
 	if(src MATCHES "/(Render|Light|VM|Collision|Math|badge)/|/GC/|Package/NameString")
 		set_source_files_properties(${src} TARGET_DIRECTORY ${COMPONENT_LIB} PROPERTIES COMPILE_OPTIONS "-O2")
 	endif()

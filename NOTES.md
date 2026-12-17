@@ -19,7 +19,7 @@ SD card on demand.
 
 Badge app: `main/` and `components/unreal/`, a speed test that leaves by
 itself. Game folder `/sd/unreal`; `run.txt` there can hold the map, the seconds
-and the word `profile`, one a line. Results: `log.txt` (the line `UE result`),
+and the word `profile` (the engine) or `profile drawing` (the second core), one a line. Results: `log.txt` (the line `UE result`),
 `frames.csv` and `shot*.ppm` in the same folder.
 
 Ways back to the launcher: the end of the tour; a timer from the first moment
@@ -68,8 +68,39 @@ line traces and sweeps in software `double`. Both are changed in run 5. Profile 
 The app with the flyby is installed on the badge since run 7 (the human asked for
 it; 40 pages, none left). `/sd/unreal` has the files for DmDeathFan and the flyby.
 
-Next, not started: draw on the second core (now idle), a cheaper lightmap
-sample, the 27 s load (callgrind over the load alone, after tanmatsu-gta).
+Runs 8 to 12, the same flyby (one loop, about 52 s of game time):
+
+| Run | Change | Frames a second |
+|---|---|---|
+| 7, 8 | as run 6 | 2.94 |
+| 9 | only what is visible is drawn: one bit a pixel for the visibility, and the spans go to the renderer | 7.14 |
+| 10 | a drawing thread on the second core; sweeps in single precision | 9.27 |
+| 12 | the next tick and the visibility run while the second core draws; a short row for fog | 11.71 |
+
+Run 11 crashed at the end: the buffers were freed while the last picture was
+being drawn. Run 12: 603 frames, 85.4 ms a frame: tick 15.3, draw 70.9 of which
+19.6 waiting for the second core; the second core 65.3. p10 53, p50 79, p90 128,
+worst 216. Script errors 0.
+
+After run 12, PC and simulator only: surfaces drawn with the vector
+instructions, 105.0 to 67.8 M instructions over six captured pictures.
+
+### What the vector work taught
+
+- The picture is drawn in rows of 11.5 pixels on average: the set-up of a row
+  cost more than its pixels. One set-up for each surface, light at the corners
+  of a 16-pixel grid, and the mip kept for 8 lines paid more than the vectors.
+- The vector instructions take only x8 to x15 and x24 to x31 as plain
+  registers. Loads and stores are aligned to 16 bytes, whatever the address.
+- The badge has revision 1.x silicon. The public manual describes the newer one,
+  with saturation and rounding operands that this one has not. So no value may
+  depend on either, and `SimdRow::Works()` compares 400 random jobs with the C++
+  model at the start. If one differs, the plain loop draws.
+- `tools/rvsim` runs the badge compiler's object code on captured pictures.
+
+## Speed: how it was before the second core was used
+
+Cheaper light and the second core are done since. Not started: the 27 s load.
 Not tested on the badge: input, sound, walking, a bigger map.
 
 ## Speed: to try after the first run on the badge

@@ -95,7 +95,7 @@ static void guard_task(void* arg) {
 }
 
 static void engine_task(void* arg) {
-    if (profiling) {
+    if (profiling && !ue_profile_drawing) {
         tpk_profiler_start(xTaskGetCurrentTaskHandle(), 0);
     }
     const int rc = ue_speed_test(DATA_DIR, map, seconds);
@@ -166,7 +166,8 @@ void app_main(void) {
             seconds = atoi(line);
         }
         if (fgets(line, sizeof(line), f) != NULL) {
-            profiling = strncmp(line, "profile", 7) == 0;
+            profiling          = strncmp(line, "profile", 7) == 0;
+            ue_profile_drawing = strncmp(line, "profile drawing", 15) == 0;
         }
         fclose(f);
     }
