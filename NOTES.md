@@ -85,7 +85,7 @@ worst 216. Script errors 0.
 After run 12, PC and simulator only: surfaces drawn with the vector
 instructions, 105.0 to 67.8 M instructions over six captured pictures.
 
-Runs 13 to 24, the same flyby:
+Runs 13 to 25, the same flyby:
 
 | Run | Change | Frames a second |
 |---|---|---|
@@ -98,6 +98,7 @@ Runs 13 to 24, the same flyby:
 | 21 | less set-up for each 16 pixels | 18.54 |
 | 22 | visibility: stop when the screen is full, a ball round each surface, no box test for branches under 16 nodes (4 ms of the engine's core, which then waited) | 18.60 |
 | 24 | the engine makes animated textures while it waits for the second core | 19.66 |
+| 25 | light at each 16th line, not each 8th, where it changes slowly (surfaces 36.8 to 36.0 ms) | 19.82 |
 
 Run 24: 1016 frames, 50.9 ms: tick 14.9, draw 36.0 of which 4.4 waiting; second
 core 49.1 (surfaces 36.8, tiles 3.3, meshes 2.6, textures 2.5, portals 2.3).
