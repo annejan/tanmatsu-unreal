@@ -24,6 +24,30 @@ Ways back to the launcher: the end of the tour; a timer from the first moment
 out); a task for a hang of the engine; a flag kept over a restart, so that a
 run after a crash, stall or watchdog leaves and does not test again.
 
+## Badge results (2026-12-17, DmDeathFan, 400x240, nobody at the badge)
+
+The tour: 16 places, 24 frames each, a full turn on each place. Averages per
+frame. Every run went back to the launcher by itself.
+
+| Run | Build | Frame | Tick | Draw | Raster | Tour |
+|---|---|---|---|---|---|---|
+| 1 | first | 960 ms | 749 ms | 202 ms | 123 ms | 5 of 16 places in 120 s |
+| 2 | first, with the profiler | 969 ms | 756 ms | 203 ms | 123 ms | 5 of 16 |
+| 3 | first, engine code in PSRAM | 949 ms | 744 ms | 195 ms | 122 ms | 5 of 16 |
+| 4 | `int` conversions fixed | 278 ms | 36 ms | 237 ms | 129 ms | all 16 |
+
+Runs 1 to 3 saw fewer places than run 4, so their draw times do not compare.
+Loading takes 27 s: 19 s for the packages, 4 s for the map. PSRAM free after
+the tour: 18 MB. The picture is right, with the HUD, from run 4 on.
+
+Runs 1 to 3: `int32_t` is `long` on the P4, so `ToType<int&>` fell into the
+general template and threw an exception in each frame, and each throw searches
+all unwind data (70% of the time). Scripts' `int` arguments were 0, and the
+game stayed at "LOADING".
+
+Profile of run 4: 18% was the rasteriser's `float` to 64-bit conversion, 14%
+line traces and sweeps in software `double`. Both are changed after it.
+
 ## Speed: to try after the first run on the badge
 
 From the GTA 3 session (2026-12-17), measured in that port, not here:
@@ -137,3 +161,7 @@ must be measured on the SD card.
 - A picture that differs between two builds can be a blinking light: run each build several times before you blame the change. Badge: no. Belongs: diagnostics.md.
 - The stall detector of `tpk_crashlog` restarts with plain `esp_restart()`, so the same app starts again: an app that runs a test at its start loops for ever. Keep a flag in RTC_NOINIT memory and leave when it is set. Source: main/main.c `run_magic`. Badge: no (found in review). Belongs: diagnostics.md.
 - `char` is unsigned on RISC-V: build engines from x86 with `-fsigned-char`. Source: components/unreal/CMakeLists.txt. Badge: no. Belongs: scaffold/toolchain.md.
+- `int32_t` is `long` on the P4: C++ template specialisations for `int32_t` do not match `int`, and a general template takes the call without a warning. Add the `int` ones, and a `static_assert` in the general template. Source: VM/ExpressionValue.h. Badge: yes (960 to 278 ms a frame). Belongs: scaffold/toolchain.md.
+- A C++ throw is slow: `linear_search_fdes` in a profile means exceptions, also those that are caught quietly. Source: run 2's profile. Badge: yes. Belongs: symptoms/6-slow.md.
+- `(int)(int64_t)f` in a span loop calls `__fixsfdi` in ROM: 18% of a frame. Convert to `int` when the value fits. Source: badge/SoftRenderDevice.cpp `wrapToInt`. Badge: the 18% yes. Belongs: symptoms/6-slow.md.
+- To compare pictures of two builds, fix the frame time and run the old build twice first: the rest is noise. Source: Engine.cpp `BADGE_FRAME_TIME`. Badge: no. Belongs: diagnostics.md.
