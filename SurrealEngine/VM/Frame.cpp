@@ -262,7 +262,9 @@ std::string Frame::GetName()
 std::string Frame::GetDisassembly(Expression* statement)
 {
 	std::string result;
+#ifndef SURREAL_BADGE
 	PrintPrettyExpression::Print([&](const std::string& text) { result += text; }, statement);
+#endif
 	return result;
 }
 

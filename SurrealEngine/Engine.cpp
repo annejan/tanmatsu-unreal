@@ -62,6 +62,9 @@
 #include "Utils/UTF8Reader.h"
 #include <chrono>
 #include <set>
+#ifdef SURREAL_BADGE
+#include "BadgeStats.h"
+#endif
 
 Engine* engine = nullptr;
 
@@ -129,6 +132,9 @@ void Engine::Run()
 	LogMessage("Loaded key bindings");
 	LogGamePackageSHA1Sums();
 
+#ifdef SURREAL_BADGE
+	BadgeHeap("packages");
+#endif
 	OpenWindow();
 
 	audiodev->InitDevice();
@@ -152,6 +158,9 @@ void Engine::Run()
 	else
 		LoadMap(UnrealURL(GetDefaultURL(packages->GetIniValue("system", "URL", "LocalMap")), LaunchInfo.url));
 
+#ifdef SURREAL_BADGE
+	BadgeHeap("map");
+#endif
 	LoginPlayer();
 
 	auto objprop = GC::Alloc<UObjectProperty>(NameString(), nullptr, ObjectFlags::NoFlags);
@@ -170,6 +179,9 @@ void Engine::Run()
 		// Check if there is a request to save the game: save the game if that's the case
 		// Check if there is a new map to load (next level, saved game etc.): load it if that's the case
 
+#ifdef SURREAL_BADGE
+		long long badgeStart = BadgeInstructions();
+#endif
 		// Tick everything
 		if (LaunchInfo.IsUnreal1_227() && viewport->Actor())
 			currentZoneTimeDilation = viewport->Actor()->PlayerReplicationInfo()->PlayerZone()->ZoneTimeDilation();
@@ -241,7 +253,14 @@ void Engine::Run()
 		UpdateAudio();
 
 		viewport->SetViewportRect(0, 0, engine->window->GetPixelWidth(), engine->window->GetPixelHeight());
+#ifdef SURREAL_BADGE
+		long long badgeDraw = BadgeInstructions();
+#endif
 		render->DrawGame(levelElapsed);
+#ifdef SURREAL_BADGE
+		if (!BadgeFrame(badgeDraw - badgeStart, BadgeInstructions() - badgeDraw))
+			quit = true;
+#endif
 
 		// Save the game if there is a request for it
 		if (SaveGameInfo.SaveGameSlot != DONT_SAVE_GAME)

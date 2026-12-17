@@ -194,6 +194,9 @@ int UStruct::GetStatementLine(Expression* statement)
 		index++;
 	}
 
+#ifdef SURREAL_BADGE // No script source or compiler on the badge
+	return -1;
+#endif
 	FunctionDebugInfo* debugInfo = GetDebugInfo();
 	if (debugInfo && index < debugInfo->Statements.size())
 		return debugInfo->Statements[index].Line;
@@ -202,6 +205,9 @@ int UStruct::GetStatementLine(Expression* statement)
 
 FunctionDebugInfo* UStruct::GetDebugInfo()
 {
+#ifdef SURREAL_BADGE
+	return nullptr;
+#else
 	UTextBuffer* scriptText = nullptr;
 	UStruct* func = this;
 	do
@@ -251,6 +257,7 @@ FunctionDebugInfo* UStruct::GetDebugInfo()
 		return &it->second;
 	LogMessage("Could not find debug info for function: " + fullName.ToString());
 	return nullptr;
+#endif
 }
 
 #ifdef _DEBUG
