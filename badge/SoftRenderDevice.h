@@ -49,6 +49,7 @@ public:
 
 	// Shows a picture and gives the buffer for the next one. At first it gets no picture. Runs on the second core.
 	static std::function<uint16_t*(uint16_t* picture)> Present;
+	static long long TypeTime[16]; // Of each kind of command, since the start
 	static bool SecondCore; // Set before the first device
 
 private:
@@ -144,6 +145,16 @@ private:
 	AlignedVector<uint16_t> Depth;
 	std::vector<uint8_t> Stencil;
 	uint8_t StencilRef = 0;
+
+	// Clear only marks all pixels as bare, for opaque surfaces cover most of them, color and depth. The others are
+	// cleared just before something reads them: a bit for each pixel.
+	std::vector<uint32_t> Bare;
+	int BareWords = 0; // In a line
+	bool AnyBare = false;
+	uint16_t BareColor = 0;
+	void Cover(int y, int x0, int x1);
+	void Settle(int y, int x0, int x1);
+	void SettleAll();
 	uint32_t Read[3] = {}; // The counts of MipCache at the end of the last picture
 
 	SceneState Scene;

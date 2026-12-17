@@ -28,14 +28,15 @@ struct TimeRaster
 	// Less the reads from the card in it
 	long long& Sum; const long long Start = BadgeInstructions(); const uint32_t Loaded = MipCache::LoadTime;
 	TimeRaster(long long& sum) : Sum(sum) { }
-	~TimeRaster() { Sum += BadgeInstructions() - Start - (uint32_t)(MipCache::LoadTime - Loaded); }
+	~TimeRaster() { Sum += std::max(BadgeInstructions() - Start - (uint32_t)(MipCache::LoadTime - Loaded), 0ll); } // The other core reads too
 };
-#define TIME_RASTER TimeRaster timeRaster(Count.RasterTime)
+#define TIME_RASTER TimeRaster timeAll(Count.RasterTime), timeType(TypeTime[c.Type & 15])
 #else
 #define TIME_RASTER
 #endif
 
 bool SoftRenderDevice::SecondCore = false;
+long long SoftRenderDevice::TypeTime[16];
 std::function<uint16_t*(uint16_t*)> SoftRenderDevice::Present;
 
 SoftRenderDevice::SoftRenderDevice(Widget* viewport) { Viewport = viewport; }
@@ -54,6 +55,8 @@ void SoftRenderDevice::Lock(vec4 scale, vec4 fog, vec4 clear, uint8_t*, int*)
 		Color = Present ? Present(nullptr) : Buffer.data();
 		Depth.assign((size_t)w * h, 0);
 		Stencil.assign((size_t)w * h, 0);
+		BareWords = (w + 31) / 32;
+		Bare.assign((size_t)BareWords * h, 0);
 	}
 	FlashScale = scale;
 	FlashFog = fog;
@@ -207,9 +210,11 @@ void SoftRenderDevice::Run(const DrawQueue::Command& c)
 	switch ((Draw)c.Type)
 	{
 	case Draw::Clear:
-		std::fill(Color, Color + (size_t)Width * Height, static_cast<const ClearCommand&>(c).Color);
+		std::fill(Bare.begin(), Bare.end(), 0xffffffff);
+		AnyBare = true;
+		BareColor = static_cast<const ClearCommand&>(c).Color;
 		StencilRef = 0; // The portals leave the stencil at 0
-		[[fallthrough]];
+		break;
 	case Draw::ClearZ: std::fill(Depth.begin(), Depth.end(), 0); break;
 	case Draw::Scene: Scene = static_cast<const SceneCommand&>(c).State; break;
 	case Draw::StencilRef: StencilRef = (uint8_t)static_cast<const NumberCommand&>(c).Number; break;
@@ -226,6 +231,7 @@ void SoftRenderDevice::Run(const DrawQueue::Command& c)
 	}
 	case Draw::Present:
 	{
+		SettleAll();
 		const uint32_t now[3] = { MipCache::LoadTime, MipCache::Loads, MipCache::BytesRead };
 		Count.LoadTime = now[0] - Read[0];
 		Count.Loads = now[1] - Read[1];
@@ -238,6 +244,47 @@ void SoftRenderDevice::Run(const DrawQueue::Command& c)
 		break;
 	}
 	}
+}
+
+// An opaque surface draws these pixels now
+inline void SoftRenderDevice::Cover(int y, int x0, int x1)
+{
+	if (!AnyBare) return;
+	uint32_t* line = &Bare[(size_t)y * BareWords];
+	const int a = x0 >> 5, b = (x1 - 1) >> 5;
+	const uint32_t first = 0xffffffff << (x0 & 31), last = 0xffffffff >> (31 - ((x1 - 1) & 31));
+	if (a == b) { line[a] &= ~(first & last); return; }
+	line[a] &= ~first;
+	for (int i = a + 1; i < b; i++) line[i] = 0;
+	line[b] &= ~last;
+}
+
+// Something else draws or reads these pixels now
+void SoftRenderDevice::Settle(int y, int x0, int x1)
+{
+	if (!AnyBare || x0 >= x1) return;
+	uint32_t* line = &Bare[(size_t)y * BareWords];
+	const int a = x0 >> 5, b = (x1 - 1) >> 5;
+	for (int i = a; i <= b; i++)
+	{
+		if (!line[i]) continue;
+		uint32_t mask = line[i];
+		if (i == a) mask &= 0xffffffff << (x0 & 31);
+		if (i == b) mask &= 0xffffffff >> (31 - ((x1 - 1) & 31));
+		line[i] &= ~mask;
+		const size_t at = (size_t)y * Width + i * 32;
+		uint16_t *color = Color + at, *depth = &Depth[at];
+		const int end = std::min(32, Width - i * 32);
+		if (mask == 0xffffffff) { std::fill(color, color + end, BareColor); std::fill(depth, depth + end, 0); }
+		else for (int k = 0; mask && k < end; k++, mask >>= 1)
+			if (mask & 1) { color[k] = BareColor; depth[k] = 0; }
+	}
+}
+
+void SoftRenderDevice::SettleAll()
+{
+	for (int y = 0; y < Height && AnyBare; y++) Settle(y, 0, Width);
+	AnyBare = false;
 }
 
 SoftRenderDevice::Blend SoftRenderDevice::GetBlend(uint32_t f)
@@ -498,6 +545,8 @@ template<bool Blended, int Maps> void SoftRenderDevice::DrawSpans(const Shade& s
 			}
 		}
 		if (!t.Data) continue;
+		if (Blended) Settle(y, x0, span->x1);
+		else Cover(y, x0, span->x1);
 		Count.Pixels += left;
 
 		const float yc = y + 0.5f;
@@ -604,6 +653,7 @@ void SoftRenderDevice::Row(const Shade& sh, int y, int x0, int x1)
 	const TextureInfo *lightmap = sh.Light, *fogmap = sh.Fog;
 	Sampler s = PickMip(sh, yc, x0, x1);
 	if (!s.Data) return;
+	Settle(y, x0, x1);
 	uint16_t* cb = &Color[(size_t)y * Width];
 	uint16_t* zb = &Depth[(size_t)y * Width];
 	uint8_t* sb = &Stencil[(size_t)y * Width];
@@ -800,6 +850,7 @@ void SoftRenderDevice::DoPortal(const PortalCommand& c)
 		else
 		{
 			memset(&Stencil[at], depth, n);
+			Settle(s->y, s->x0, s->x1);
 			auto value = [&](int x) { return (int)(std::min(std::max((g.At + g.Y * (s->y + 0.5f) + g.X * (x + 0.5f)) * DepthScale, 1.0f), 65535.0f) * 256.0f); };
 			int z = value(s->x0), step = (value(s->x1) - z) / (int)n;
 			for (uint16_t *p = &Depth[at], *end = p + n; p != end; p++, z += step) *p = (uint16_t)(z >> 8);
@@ -940,6 +991,52 @@ void SoftRenderDevice::DoTile(const TileCommand& c)
 	int cr = clampi((int)(col.x * 256), 0, 256), cg = clampi((int)(col.y * 256), 0, 256), cb = clampi((int)(col.z * 256), 0, 256);
 	if (blend == Blend::Modulated) cr = cg = cb = 256;
 	if (x0 >= x1 || y0 >= y1) return;
+	for (int y = y0; y < y1 && AnyBare; y++) Settle(y, x0, x1);
+	if (blend == Blend::Translucent && !s.Rgba && s.UMask < 256 && s.VMask < 256 && std::fabs(us) < 7.0f && !(Width & 15) && !((uintptr_t)Color & 15) && SimdRow::Works())
+	{
+		alignas(16) static const uint16_t nothing[16] = {}; // The depth: a tile is in front of all
+		alignas(16) int16_t light[8] = { (int16_t)(cr * 32 + 16), (int16_t)(cg * 32 + 16), (int16_t)(cb * 32 + 16) };
+		SimdJob job;
+		job.Constants[0][0] = 0;
+		job.Setup(s.UMask, s.VMask, s.UShift, s.Data, s.Palette);
+		for (const int16_t*& c : job.Corners) c = light;
+		job.Weight = job.StepV = job.Z = job.StepZ = 0;
+		job.StepU = (int16_t)std::lround(us * 128.0f);
+		for (int y = y0; y < y1; y++)
+		{
+			job.V = (int16_t)((((int)std::floor(v0 + (y + 0.5f - Y) * vs)) & s.VMask) * 128 + 64);
+			int u = (int)((u0 + ((x0 & ~15) + 0.5f - X) * us) * 65536.0f);
+			for (int at = x0 & ~15; at < x1; at += 16, u += du * 16)
+			{
+				job.U = (int)((unsigned)(u >> 9) << 17) >> 17;
+				const int from = std::max(x0 - at, 0), to = std::min(x1 - at, 16);
+				job.Masks[0] = from || to < 8 ? SimdRow::Masks[std::min(from, 7)][std::min(to, 8)] : nullptr;
+				job.Masks[1] = from > 8 || to < 16 ? SimdRow::Masks[std::max(from - 8, 0)][std::max(to - 8, 0)] : nullptr;
+				SimdRow::Draw(job, &Color[(size_t)y * Width + at], (uint16_t*)nothing, from >> 3, (to + 7) >> 3, true, false);
+			}
+		}
+		Count.Pixels += (long)(x1 - x0) * (y1 - y0);
+		return;
+	}
+	if (!s.Rgba && (blend == Blend::Opaque || blend == Blend::Masked) && (x1 - x0) * (y1 - y0) > 512)
+	{
+		uint16_t colors[256];
+		for (int i = 0; i < 256; i++) { const TextureColor p = s.Palette[i]; colors[i] = pack565(p.R * cr >> 8, p.G * cg >> 8, p.B * cb >> 8); }
+		const int skip = blend == Blend::Masked ? 0 : -1, umask = s.UMask;
+		for (int y = y0; y < y1; y++)
+		{
+			const uint8_t* row = s.Data + ((((int)std::floor(v0 + (y + 0.5f - Y) * vs)) & s.VMask) << s.UShift);
+			int u = (int)((u0 + (x0 + 0.5f - X) * us) * 65536.0f);
+			uint16_t* d = &Color[(size_t)y * Width + x0];
+			for (uint16_t* end = d + (x1 - x0); d != end; d++, u += du)
+			{
+				const int i = row[(u >> 16) & umask];
+				if (i != skip) *d = colors[i];
+			}
+		}
+		Count.Pixels += (long)(x1 - x0) * (y1 - y0);
+		return;
+	}
 	if (!s.Rgba && (blend == Blend::Opaque || blend == Blend::Masked || blend == Blend::Translucent))
 	{
 		const TextureColor* palette = s.Palette;
@@ -997,6 +1094,7 @@ void SoftRenderDevice::DoFlash(const FlashCommand& flash)
 	int k = clampi((int)(FlashScale.x * 512.0f), 0, 256);
 	int fr = clampi((int)(FlashFog.x * 255), 0, 255), fg = clampi((int)(FlashFog.y * 255), 0, 255), fb = clampi((int)(FlashFog.z * 255), 0, 255);
 	if (k == 256 && !(fr | fg | fb)) return;
+	SettleAll();
 	for (uint16_t *at = Color, *end = Color + (size_t)Width * Height; at != end; at++)
 	{
 		uint16_t& c = *at;
@@ -1012,11 +1110,15 @@ bool SoftRenderDevice::SavePPM(const char* filename)
 	FILE* f = fopen(filename, "wb");
 	if (!f) return false;
 	fprintf(f, "P6\n%d %d\n255\n", Width, Height);
-	for (size_t i = 0; i < (size_t)Width * Height; i++)
+	std::vector<uint8_t> line((size_t)Width * 3);
+	for (int y = 0; y < Height; y++)
 	{
-		const uint16_t c = Complete.Picture[i];
-		uint8_t p[3] = { (uint8_t)((c >> 8) & 0xf8), (uint8_t)((c >> 3) & 0xfc), (uint8_t)((c << 3) & 0xf8) };
-		fwrite(p, 1, 3, f);
+		for (int x = 0; x < Width; x++)
+		{
+			const uint16_t c = Complete.Picture[(size_t)y * Width + x];
+			line[x * 3] = (c >> 8) & 0xf8; line[x * 3 + 1] = (c >> 3) & 0xfc; line[x * 3 + 2] = (c << 3) & 0xf8;
+		}
+		fwrite(line.data(), 1, line.size(), f);
 	}
 	return fclose(f) == 0;
 }
