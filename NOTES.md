@@ -2,15 +2,12 @@
 
 ## The human's answers
 
-- 2026-12-17: "halflife runs .. what about unreal ?"
-- 2026-12-17: "yeah" to the PC prototype in a local fork of SurrealEngine.
-- 2026-12-17: "yes when badge is free" and "test on .. I'm in bed" to: a test
-  build that only flies through DmDeathFan, installed over badgelink, with the
-  Unreal files it needs copied to the SD card, run with nobody at the badge.
-- 2026-12-17: a private repository (`annejan/tanmatsu-unreal`) until it
-  "works", "even just as a techdemo". Public is a new question to the human.
-  The engine is its branch `surrealengine`, a submodule here. GitHub Actions
-  is off, or upstream's workflow would build on each push.
+- 2026-12-17: yes to a PC prototype in a local fork of SurrealEngine, then to
+  test runs on the badge with nobody there.
+- 2026-12-17: the repository was private until the port worked as a tech demo.
+  Public since that day, on the human's word. The engine is its
+  branch `surrealengine`, a submodule here. GitHub Actions is off, or
+  upstream's workflow would build on each push.
 
 ## Decisions
 

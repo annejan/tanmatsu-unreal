@@ -1,0 +1,19 @@
+version = 1
+
+[[annotations]]
+path = ["README.md", "NOTES.md", "tools/**", "components/unreal/**", "main/**"]
+precedence = "closest"
+SPDX-FileCopyrightText = "2026 Anne Jan Brouwer"
+SPDX-License-Identifier = "GPL-3.0-or-later"
+
+[[annotations]]
+path = ["CMakeLists.txt", ".gitignore", ".gitmodules", "dependencies.lock", "esp_idf_project_configuration.json", "partition_tables/**", "sdkconfigs/**"]
+precedence = "closest"
+SPDX-FileCopyrightText = "2026 Anne Jan Brouwer"
+SPDX-License-Identifier = "CC0-1.0"
+
+[[annotations]]
+path = "tools/scout/surrealengine-9eca164-scout.patch"
+precedence = "override"
+SPDX-FileCopyrightText = ["2021-2026 Magnus Norddahl, Lupert Everett and contributors", "2026 Anne Jan Brouwer"]
+SPDX-License-Identifier = "Zlib"
