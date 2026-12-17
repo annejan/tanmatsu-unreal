@@ -15,6 +15,11 @@ private:
 	double NodeRayIntersect(const dvec3& origin, double tmin, const dvec3& dirNormalized, double tmax, BspNode* node);
 	double TriangleRayIntersect(const dvec3& origin, const dvec3& dirNormalized, double tmax, const dvec3* points);
 
+#ifdef SURREAL_BADGE
+	bool TraceAnyHitFloat(const vec3& origin, float tmin, const vec3& dir, float tmax, bool visibilityOnly, BspNode* node);
+	bool NodeAnyHitFloat(const vec3& origin, float tmin, const vec3& dir, float tmax, BspNode* node);
+#endif
+
 	UActor* Owner = nullptr;
 	UModel* Model = nullptr;
 };

@@ -17,6 +17,15 @@ static Array<dvec4> planes; // Grr, memory allocations all over this codebase
 
 void TraceAABBModel::Trace(const dvec3 origin, const double tmin, const dvec3 dirNormalized, const double tmax, const dvec3 extents, const bool visibilityOnly, BspNode* node, CollisionHitList& hits)
 {
+	const dvec3 target = origin + dirNormalized * tmax;
+	const dvec3 extentspadded = extents * 1.1; // For numerical stability
+#ifdef SURREAL_BADGE
+	// The box around the whole sweep, with a margin: what lies outside cannot be hit
+	const vec3 sweepMargin = vec3(extents) + 1.0f;
+	const vec3 sweepStart(origin), sweepEnd(target);
+	const vec3 sweepMin(std::min(sweepStart.x, sweepEnd.x) - sweepMargin.x, std::min(sweepStart.y, sweepEnd.y) - sweepMargin.y, std::min(sweepStart.z, sweepEnd.z) - sweepMargin.z);
+	const vec3 sweepMax(std::max(sweepStart.x, sweepEnd.x) + sweepMargin.x, std::max(sweepStart.y, sweepEnd.y) + sweepMargin.y, std::max(sweepStart.z, sweepEnd.z) + sweepMargin.z);
+#endif
 	BspNode* nodeStack[64];
 	nodeStack[0] = node;
 	int stackIndex = 1;
@@ -42,8 +51,12 @@ void TraceAABBModel::Trace(const dvec3 origin, const double tmin, const dvec3 di
 			bbox.min += boxEpsilon;
 			bbox.max -= boxEpsilon;
 
+			bool nearSweep = true;
+#ifdef SURREAL_BADGE
+			nearSweep = bbox.min.x <= sweepMax.x && bbox.max.x >= sweepMin.x && bbox.min.y <= sweepMax.y && bbox.max.y >= sweepMin.y && bbox.min.z <= sweepMax.z && bbox.max.z >= sweepMin.z;
+#endif
 			SweepCursor cursor(origin, dirNormalized, tmax, extents);
-			if (cursor.ClipBoxPlanes(bbox))
+			if (nearSweep && cursor.ClipBoxPlanes(bbox))
 			{
 				// Grab the hull planes and flip the plane direction if the plane points in the wrong direction.
 				planes.clear();
@@ -111,9 +124,8 @@ void TraceAABBModel::Trace(const dvec3 origin, const double tmin, const dvec3 di
 
 		if (stackIndex < 64)
 		{
-			dvec3 extentspadded = extents * 1.1; // For numerical stability
 			int startSide = NodeAABBOverlap(origin, extentspadded, node);
-			int endSide = NodeAABBOverlap(origin + dirNormalized * tmax, extentspadded, node);
+			int endSide = NodeAABBOverlap(target, extentspadded, node);
 
 			if (node->Front >= 0 && (startSide <= 0 || endSide <= 0))
 				nodeStack[stackIndex++] = &Model->Nodes[node->Front];
@@ -234,6 +246,17 @@ double TraceAABBModel::NodeAABBIntersect(const dvec3& origin, double tmin, const
 // -1 = inside, 0 = intersects, 1 = outside
 int TraceAABBModel::NodeAABBOverlap(const dvec3& center, const dvec3& extents, BspNode* node)
 {
+#ifdef SURREAL_BADGE
+	// The P4 has no double in hardware. Only a close result needs it.
+	{
+		float e = (float)extents.x * std::abs(node->PlaneX) + (float)extents.y * std::abs(node->PlaneY) + (float)extents.z * std::abs(node->PlaneZ);
+		float s = (float)center.x * node->PlaneX + (float)center.y * node->PlaneY + (float)center.z * node->PlaneZ - node->PlaneW;
+		const float margin = 0.25f;
+		if (s - e > margin) return -1;
+		if (s + e < -margin) return 1;
+		if (s - e < -margin && s + e > margin) return 0;
+	}
+#endif
 	double e =
 		extents.x * std::abs(node->PlaneX) +
 		extents.y * std::abs(node->PlaneY) +

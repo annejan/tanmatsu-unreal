@@ -11,6 +11,8 @@
 RenderDevice::RenderDevice() { }
 std::unique_ptr<RenderDevice> RenderDevice::Create(Widget* viewport, RenderAPI) { return std::make_unique<SoftRenderDevice>(viewport); }
 
+// Texture coordinates wrap, so only the low 32 bits count. The P4 converts to 64 bits in software.
+static inline int wrapToInt(float f) { return std::fabs(f) < 2147483000.0f ? (int)f : (int)(int64_t)f; }
 static inline int clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
 static inline uint16_t pack565(int r, int g, int b) { return (uint16_t)(((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3)); }
 
@@ -245,7 +247,7 @@ void SoftRenderDevice::Raster(const Vert* v, int n, int attrs, Job job, Blend bl
 			float xc = x + 0.5f, z = 1.0f / std::max(base + gx[0] * xc, 1e-6f);
 			float a[9];
 			for (int i = 0; i < attrs; i++) a[i] = (g0[i + 1] + gy[i + 1] * yc + gx[i + 1] * xc) * z;
-			u = (int)(int64_t)(a[0] * mu); vv = (int)(int64_t)(a[1] * mv);
+			u = wrapToInt(a[0] * mu); vv = wrapToInt(a[1] * mv);
 			float c[4] = { 0.5f, 0.5f, 0.5f, 1.0f }, g[4] = { 0, 0, 0, 0 };
 			float ls = 2.0f;
 			if (job == Job::Mesh) { c[0] = a[2]; c[1] = a[3]; c[2] = a[4]; ls = 1.0f; if (hasFog) memcpy(g, a + 5, sizeof(g)); }
@@ -265,17 +267,45 @@ void SoftRenderDevice::Raster(const Vert* v, int n, int attrs, Job job, Blend bl
 		int u, vv, l[3], f[3];
 		point(x0, u, vv, l, f);
 		const bool testStencil = StencilUsed;
+		const bool plain = blend == Blend::Opaque && !testStencil && !s.Rgba && (job == Job::Mesh ? !hasFog : !fogmap);
+		int drawn = 0;
 		const bool writeZ = blend == Blend::Opaque || blend == Blend::Masked;
 		for (int x = x0; x < x1;)
 		{
 			int len = std::min(16, x1 - x), ue, ve, le[3], fe[3];
 			point(x + len, ue, ve, le, fe);
-			int du = (ue - u) / len, dv = (ve - vv) / len;
-			int dl[3] = { (le[0] - l[0]) / len, (le[1] - l[1]) / len, (le[2] - l[2]) / len };
-			int df[3] = { (fe[0] - f[0]) / len, (fe[1] - f[1]) / len, (fe[2] - f[2]) / len };
+			int du, dv, dl[3], df[3];
+			auto steps = [&](int n)
+			{
+				du = (ue - u) / n; dv = (ve - vv) / n;
+				for (int i = 0; i < 3; i++) { dl[i] = (le[i] - l[i]) / n; df[i] = (fe[i] - f[i]) / n; }
+			};
+			if (len == 16) steps(16); else steps(len); // A constant divides without a division
 			float zf = (base + gx[0] * (x + 0.5f)) * DepthScale;
 			int zi = (int)(std::min(std::max(zf, 1.0f), 65535.0f) * 256.0f), dz = (int)(gx[0] * DepthScale * 256.0f);
-			for (int e = x + len; x < e; x++)
+			if (plain)
+			{
+				// Most pixels: an opaque palette texture without fog and stencil. The same sums as below.
+				const uint8_t* data = s.Data;
+				const TextureColor* palette = s.Palette;
+				const unsigned umask = s.UMask, vmask = s.VMask, ushift = s.UShift;
+				int l0 = l[0], l1 = l[1], l2 = l[2];
+				for (int e = x + len; x < e; x++)
+				{
+					int z = clampi(zi >> 8, 1, 65535);
+					if (z >= zb[x])
+					{
+						const TextureColor p = palette[data[(((vv >> 16) & vmask) << ushift) + ((u >> 16) & umask)]];
+						int r = std::min((p.R * (l0 >> 8)) >> 8, 255), g = std::min((p.G * (l1 >> 8)) >> 8, 255), b = std::min((p.B * (l2 >> 8)) >> 8, 255);
+						cb[x] = pack565(r, g, b);
+						zb[x] = (uint16_t)z;
+						drawn++;
+					}
+					u += du; vv += dv; zi += dz;
+					l0 += dl[0]; l1 += dl[1]; l2 += dl[2];
+				}
+			}
+			else for (int e = x + len; x < e; x++)
 			{
 				int z = clampi(zi >> 8, 1, 65535);
 				if (z >= zb[x] && (!testStencil || sb[x] == StencilRef))
@@ -303,7 +333,7 @@ void SoftRenderDevice::Raster(const Vert* v, int n, int attrs, Job job, Blend bl
 						}
 						cb[x] = pack565(r, g, b);
 						if (writeZ) zb[x] = (uint16_t)z;
-						Count.Pixels++;
+						drawn++;
 					}
 				}
 				u += du; vv += dv; zi += dz;
@@ -313,6 +343,7 @@ void SoftRenderDevice::Raster(const Vert* v, int n, int attrs, Job job, Blend bl
 			u = ue; vv = ve;
 			for (int i = 0; i < 3; i++) { l[i] = le[i]; f[i] = fe[i]; }
 		}
+		Count.Pixels += drawn;
 	}
 }
 
@@ -424,6 +455,7 @@ void SoftRenderDevice::EndFlash()
 	if (FlashScale == vec4(0.5f, 0.5f, 0.5f, 0.0f) && FlashFog == vec4(0.0f, 0.0f, 0.0f, 0.0f)) return;
 	int k = clampi((int)(FlashScale.x * 512.0f), 0, 256);
 	int fr = clampi((int)(FlashFog.x * 255), 0, 255), fg = clampi((int)(FlashFog.y * 255), 0, 255), fb = clampi((int)(FlashFog.z * 255), 0, 255);
+	if (k == 256 && !(fr | fg | fb)) return;
 	for (uint16_t& c : Color)
 	{
 		int r = (c >> 8) & 0xf8, g = (c >> 3) & 0xfc, b = (c << 3) & 0xf8;

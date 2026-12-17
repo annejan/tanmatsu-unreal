@@ -17,6 +17,9 @@ bool TraceRayModel::TraceAnyHit(UActor* owner, UModel* model, const dvec3& origi
 {
 	Owner = owner;
 	Model = model;
+#ifdef SURREAL_BADGE
+	return TraceAnyHitFloat(vec3(origin), (float)tmin, vec3(dirNormalized), (float)tmax, visibilityOnly, &Model->Nodes.front());
+#endif
 	return TraceAnyHit(origin, tmin, dirNormalized, tmax, visibilityOnly, &Model->Nodes.front());
 }
 
@@ -163,3 +166,75 @@ double TraceRayModel::TriangleRayIntersect(const dvec3& origin, const dvec3& dir
 
 	return std::min(t, tmax);
 }
+
+#ifdef SURREAL_BADGE
+// TraceAnyHit, NodeRayIntersect and TriangleRayIntersect in single precision, for a yes or no: the P4
+// has no double in hardware. Coplanar nodes share the plane, so its distances are needed only once.
+bool TraceRayModel::TraceAnyHitFloat(const vec3& origin, float tmin, const vec3& dir, float tmax, bool visibilityOnly, BspNode* node)
+{
+	const vec3 target = origin + dir * tmax;
+	while (true)
+	{
+		const float fromSide = origin.x * node->PlaneX + origin.y * node->PlaneY + origin.z * node->PlaneZ - node->PlaneW;
+		const float toSide = target.x * node->PlaneX + target.y * node->PlaneY + target.z * node->PlaneZ - node->PlaneW;
+
+		if (!((fromSide > 0.0f && toSide > 0.0f) || (fromSide < 0.0f && toSide < 0.0f)))
+		{
+			for (BspNode* polynode = node; ; polynode = &Model->Nodes[polynode->Plane])
+			{
+				if ((!visibilityOnly || (polynode->NodeFlags & NF_NotVisBlocking) == 0) && NodeAnyHitFloat(origin, tmin, dir, tmax, polynode))
+					return true;
+				if (polynode->Plane < 0) break;
+			}
+		}
+
+		const bool front = node->Front >= 0 && (fromSide >= 0.0f || toSide >= 0.0f);
+		const bool back = node->Back >= 0 && (fromSide <= 0.0f || toSide <= 0.0f);
+		if (front && back)
+		{
+			if (TraceAnyHitFloat(origin, tmin, dir, tmax, visibilityOnly, &Model->Nodes[node->Front]))
+				return true;
+			node = &Model->Nodes[node->Back];
+		}
+		else if (front) node = &Model->Nodes[node->Front];
+		else if (back) node = &Model->Nodes[node->Back];
+		else return false;
+	}
+}
+
+bool TraceRayModel::NodeAnyHitFloat(const vec3& origin, float tmin, const vec3& dir, float tmax, BspNode* node)
+{
+	if (node->NumVertices < 3 || (node->Surf >= 0 && Model->Surfaces[node->Surf].PolyFlags & PF_NotSolid))
+		return false;
+
+	const BspVert* v = &Model->Vertices[node->VertPool];
+	const vec3* points = Model->Points.data();
+	const vec3& p0 = points[v[0].Vertex];
+	const vec3 T = origin - p0;
+	vec3 e1 = points[v[1].Vertex] - p0;
+	for (int i = 2; i < node->NumVertices; i++)
+	{
+		const vec3 e2 = points[v[i].Vertex] - p0;
+		const vec3 P = cross(dir, e2);
+		const float det = dot(e1, P);
+		if (det <= -FLT_EPSILON || det >= FLT_EPSILON)
+		{
+			const float inv_det = 1.0f / det;
+			const float u = dot(T, P) * inv_det;
+			if (u >= 0.0f && u <= 1.0f)
+			{
+				const vec3 Q = cross(T, e1);
+				const float w = dot(dir, Q) * inv_det;
+				if (w >= 0.0f && u + w <= 1.0f)
+				{
+					const float t = dot(e2, Q) * inv_det;
+					if (t > FLT_EPSILON && t >= tmin && t < tmax)
+						return true;
+				}
+			}
+		}
+		e1 = e2;
+	}
+	return false;
+}
+#endif

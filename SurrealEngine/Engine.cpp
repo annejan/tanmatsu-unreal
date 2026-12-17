@@ -1096,6 +1096,13 @@ float Engine::CalcTimeElapsed()
 {
 	using namespace std::chrono;
 
+#if defined(SURREAL_BADGE) && !defined(ESP_PLATFORM)
+	// To compare the pictures of two builds: the same time for each frame
+	static const char* fixedFrameTime = getenv("BADGE_FRAME_TIME");
+	if (fixedFrameTime)
+		return (float)atof(fixedFrameTime);
+#endif
+
 	uint64_t currentTime = duration_cast<microseconds>(steady_clock::now().time_since_epoch()).count();
 	if (lastTime == 0)
 		lastTime = currentTime;

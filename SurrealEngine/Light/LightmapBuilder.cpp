@@ -43,8 +43,8 @@ void LightmapBuilder::SetAmbientLight(UZoneInfo* zoneActor)
 	vec3 ambientColor = hsbtorgb(zoneActor->AmbientHue(), zoneActor->AmbientSaturation(), zoneActor->AmbientBrightness()); // To do: is this the correct scale?
 	// To do: is there more ambient light than just from the zone?
 
-	for (vec3& c : lightcolors)
-		c = ambientColor;
+	// Not all of the buffer: it has the size of the largest lightmap so far
+	std::fill(lightcolors.begin(), lightcolors.begin() + (size_t)width * height, ambientColor);
 
 	// To do: how does polyflags affect the lightmap (if at all)?
 
