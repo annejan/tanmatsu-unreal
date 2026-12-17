@@ -24,6 +24,23 @@ Ways back to the launcher: the end of the tour; a timer from the first moment
 out); a task for a hang of the engine; a flag kept over a restart, so that a
 run after a crash, stall or watchdog leaves and does not test again.
 
+## Speed: to try after the first run on the badge
+
+From the GTA 3 session (2026-12-17), measured in that port, not here:
+
+- Engine code in PSRAM and not in flash: 7.0 to 8.2 fps there. An L2 miss costs
+  1305 cycles from flash, 187 from PSRAM (Half-Life's figure). Code to copy:
+  `~/Projects/tanmatsu-gta/main/psram_code/` and the ends of its
+  `CMakeLists.txt` and `main/CMakeLists.txt`; the pointer goes in
+  `.init_array.00010`.
+- Count instructions on the PC with the badge's cache sizes (callgrind):
+  `tools/profile_host.sh` there.
+- Triangles: reject with cheap tests first, work out gradients at the first
+  visible pixel.
+
+From the review: BSP line traces and swept collision use software `double`;
+the span set-up calls `__fixsfdi` twice for every 16 pixels.
+
 ## Scout results (2026-12-17, PC only)
 
 Game data: Unreal Gold 226b, Steam
