@@ -1,5 +1,6 @@
 // SimdRow::Draw with the vector instructions of the ESP32-P4: see SimdRow.h. SimdRow.cpp has the same in C++.
-// These instructions take only the registers x8 to x15 and x24 to x31. The manual says little about what these instructions do when a number does not fit. Here all numbers fit.
+// These instructions take only the registers x8 to x15 and x24 to x31. On this chip esp.vmul.u16 gives 65535 when the
+// result does not fit. Here every result fits, so mask before a multiplication, not after it.
 
 	.macro const reg
 	esp.vld.128.ip \reg, a5, 16
@@ -94,10 +95,10 @@
 	esp.orq q0, q0, q1
 	const q5
 	esp.vmul.u16 q1, q0, q2   // Which word of 4 texels
-	esp.vmul.u16 q0, q0, q4   // 8 times the texel in the word
+	esp.andq q0, q0, q5       // Which texel of the word
 	esp.zero.q q3
 	const q2                  // 255
-	esp.andq q0, q0, q5
+	esp.vmul.u16 q0, q0, q4   // Its first bit
 	esp.vzip.16 q0, q3
 	esp.ldxq.32 q4, q1, a4, 0, 0
 	esp.ldxq.32 q4, q1, a4, 1, 1
@@ -145,9 +146,10 @@
 	esp.vmul.u16 q2, q1, q2
 	esp.andq q2, q2, q5
 	over q4
-	const q2
-	esp.vmul.u16 q2, q1, q2
-	esp.andq q2, q2, q7
+	const q2                  // Only the 5 bits of blue, or 8 times it does not fit
+	esp.vld.128.ip q5, a5, 0
+	esp.andq q2, q1, q2
+	esp.vmul.u16 q2, q2, q5
 	over q0
 	.else
 	addi a5, a5, 96

@@ -8,6 +8,12 @@
 
 static const uint32_t Skip = 0xffffffff; // The rest of the ring is too short for the next command
 
+#ifdef ESP_PLATFORM
+static const int Patience = 10000; // About 2 ms
+#else
+static const int Patience = 200;
+#endif
+
 static inline void Pause()
 {
 #ifdef ESP_PLATFORM
@@ -95,13 +101,15 @@ void DrawQueue::Commit()
 }
 
 void DrawQueue::Finish() { WaitFor(Bytes); }
+void DrawQueue::FinishTo(uint32_t mark) { if ((int32_t)(Next - mark) < (int32_t)Bytes) WaitFor(Bytes - (Next - mark)); }
 
 void DrawQueue::Work()
 {
 	uint32_t at = 0;
 	while (true)
 	{
-		for (int i = 0; i < 200 && Written.load(std::memory_order_acquire) == at; i++) Pause();
+		// To sleep and wake costs both cores a lock, so it only sleeps when the engine is not drawing
+		for (int i = 0; i < Patience && Written.load(std::memory_order_acquire) == at; i++) Pause();
 		if (Written.load(std::memory_order_acquire) == at)
 		{
 			std::unique_lock<std::mutex> lock(Mutex);

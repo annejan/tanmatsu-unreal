@@ -10,6 +10,7 @@
 #include <surrealwidgets/core/rect.h>
 
 class UTexture;
+class UFractalTexture;
 class UActor;
 class Widget;
 enum class RenderAPI;
@@ -128,6 +129,7 @@ public:
 	virtual void DrawGouraudPolygon(TextureInfo& Info, const GouraudVertex* Pts, int NumPts, uint32_t PolyFlags) = 0;
 #ifdef SURREAL_BADGE
 	virtual void FinishLast() = 0; // Before textures or light maps change: the last picture may still be drawn from them
+	virtual void UpdateTexture(UFractalTexture* texture, int steps, float time) = 0; // Changes it after what was drawn before
 	virtual void DrawPortalSpans(StencilPolygonType type, const vec4& plane, const PortalSpan* spans, int count, int depth) = 0;
 #endif
 	virtual void DrawStencilPolygon(StencilPolygonType type, const vec3* Pts, int NumPts) = 0;

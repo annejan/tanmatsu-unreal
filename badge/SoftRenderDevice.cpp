@@ -5,6 +5,7 @@
 #include "MipCache.h"
 #include "BadgeStats.h"
 #include "Packages/Engine/Resources/Level/UModel.h"
+#include "Packages/Engine/Resources/Textures/UFractalTexture.h"
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -25,9 +26,9 @@ static const float DepthScale = 65535.0f;
 struct TimeRaster
 {
 	// Less the reads from the card in it
-	long long& Sum; long long Start = BadgeInstructions() - MipCache::LoadTime;
+	long long& Sum; const long long Start = BadgeInstructions(); const uint32_t Loaded = MipCache::LoadTime;
 	TimeRaster(long long& sum) : Sum(sum) { }
-	~TimeRaster() { Sum += BadgeInstructions() - MipCache::LoadTime - Start; }
+	~TimeRaster() { Sum += BadgeInstructions() - Start - (uint32_t)(MipCache::LoadTime - Loaded); }
 };
 #define TIME_RASTER TimeRaster timeRaster(Count.RasterTime)
 #else
@@ -65,13 +66,18 @@ void SoftRenderDevice::FinishLast()
 {
 	if (!LastPending) return;
 	LastPending = false;
-	Queue->Finish();
+	Queue->FinishTo(LastEnd);
 	Last = Complete.Count;
 	Last.WaitTime = Queue->WaitTime; Queue->WaitTime = 0;
-	Last.LoadTime = MipCache::LoadTime; MipCache::LoadTime = 0;
-	Last.Loads = MipCache::Loads; MipCache::Loads = 0;
-	Last.BytesRead = MipCache::BytesRead; MipCache::BytesRead = 0;
-	MipCache::NextFrame();
+}
+
+void SoftRenderDevice::UpdateTexture(UFractalTexture* texture, int steps, float time)
+{
+	TextureCommand* c = Reserve<TextureCommand>(Draw::Texture);
+	c->Texture = texture;
+	c->Steps = steps;
+	c->Time = time;
+	Queue->Commit();
 }
 
 void SoftRenderDevice::Unlock(bool)
@@ -79,6 +85,7 @@ void SoftRenderDevice::Unlock(bool)
 	FinishLast();
 	Reserve<DrawQueue::Command>(Draw::Present);
 	Queue->Commit();
+	LastEnd = Queue->Mark();
 }
 
 void SoftRenderDevice::ClearZ()
@@ -211,11 +218,25 @@ void SoftRenderDevice::Run(const DrawQueue::Command& c)
 	case Draw::Portal: DoPortal(static_cast<const PortalCommand&>(c)); break;
 	case Draw::Tile: DoTile(static_cast<const TileCommand&>(c)); break;
 	case Draw::EndFlash: DoFlash(static_cast<const FlashCommand&>(c)); break;
+	case Draw::Texture:
+	{
+		const TextureCommand& t = static_cast<const TextureCommand&>(c);
+		t.Texture->RunSteps(t.Steps, t.Time);
+		break;
+	}
 	case Draw::Present:
+	{
+		const uint32_t now[3] = { MipCache::LoadTime, MipCache::Loads, MipCache::BytesRead };
+		Count.LoadTime = now[0] - Read[0];
+		Count.Loads = now[1] - Read[1];
+		Count.BytesRead = now[2] - Read[2];
+		std::copy(now, now + 3, Read);
+		MipCache::NextFrame();
 		Complete = { Color, Count };
 		Count = {};
 		if (Present) Color = Present(Color);
 		break;
+	}
 	}
 }
 

@@ -11,8 +11,8 @@ void SimdJob::Setup(unsigned umask, unsigned vmask, unsigned ushift, const uint8
 {
 	if (!Constants[Two][0])
 	{
-		static const uint16_t values[NumConstants] = { 2, 0, 0, 0, 64, 2048, 0x18, 0xff, 1, 8191,
-			1, 0xf8, 8192, 32, 0xfc, 2048, 2048, 0xf800, 64, 0x07e0, 1, 0x8000 };
+		static const uint16_t values[NumConstants] = { 2, 0, 0, 0, 64, 2048, 3, 0xff, 1, 8191,
+			1, 0xf8, 8192, 32, 0xfc, 0x1f, 2048, 0xf800, 64, 0x07e0, 1, 0x8000 };
 		for (int i = 0; i < NumConstants; i++)
 			for (int k = 0; k < 8; k++) Constants[i][k] = values[i];
 		for (int k = 0; k < 8; k++) { Lanes[0][k] = k << 8; Lanes[1][k] = k; Lanes[2][k] = (k + 8) << 8; Lanes[3][k] = k + 8; }

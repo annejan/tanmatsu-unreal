@@ -65,7 +65,7 @@ void LightSystem::DropOldLightmaps()
 	for (size_t i = 0; i < old.size() && LightmapBytes > LightmapBudget * 7 / 8; i++)
 	{
 		auto it = lmtextures.find(old[i].second);
-		LightmapBytes -= it->second->Mip.Data.size();
+		LightmapBytes -= it->second->Bytes();
 		lmtextures.erase(it);
 	}
 }

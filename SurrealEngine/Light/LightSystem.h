@@ -26,6 +26,18 @@ struct LightmapTexture
 	int LastDynamicUpdate = -1;
 #ifdef SURREAL_BADGE
 	int LastUsed = 0;
+	UnrealMipmap Other; // The last picture may still be drawn from Mip, so each change goes to the other one
+	int Change = 0;
+	UnrealMipmap& NextMip()
+	{
+		UnrealMipmap& next = ++Change & 1 ? Mip : Other;
+		next.Width = Mip.Width;
+		next.Height = Mip.Height;
+		next.Data.resize((size_t)Mip.Width * Mip.Height * 4);
+		return next;
+	}
+	UnrealMipmap& CurrentMip() { return Change & 1 ? Mip : Other; }
+	size_t Bytes() const { return Mip.Data.size() + Other.Data.size(); }
 	Array<uint32_t> StaticLight; // 10:10:10, only while a dynamic light touches the surface
 #else
 	Array<vec3> StaticLightColors;

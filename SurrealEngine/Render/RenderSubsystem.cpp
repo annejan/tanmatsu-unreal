@@ -99,9 +99,6 @@ void RenderSubsystem::UpdateTexture(UTexture* tex)
 {
 	if (tex && tex->FrameCounter != TextureFrameCounter)
 	{
-#ifdef SURREAL_BADGE
-		Device->FinishLast();
-#endif
 		tex->Update(LevelTimeElapsed);
 		tex->FrameCounter = TextureFrameCounter;
 	}

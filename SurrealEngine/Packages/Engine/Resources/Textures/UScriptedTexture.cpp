@@ -2,6 +2,8 @@
 #include "Precomp.h"
 #include "UScriptedTexture.h"
 #include "Engine.h"
+#include "Render/RenderSubsystem.h"
+#include "RenderDevice/RenderDevice.h"
 #include "VM/ScriptCall.h"
 #include "Packages/Engine/Resources/UPalette.h"
 #include "Packages/Engine/Resources/UFont.h"
@@ -42,6 +44,9 @@ void UScriptedTexture::UpdateFrame()
 		LastUpdate = engine->TotalTime;
 	}
 
+#ifdef SURREAL_BADGE
+	engine->render->Device->FinishLast();
+#endif
 	UTexture* sourceTex = SourceTexture();
 	if (sourceTex)
 	{

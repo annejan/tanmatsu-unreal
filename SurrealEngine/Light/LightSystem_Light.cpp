@@ -89,10 +89,6 @@ TextureInfo LightSystem::GetLightmap(UModel* model, int lightmapIndex, const Coo
 	if (lightmapIndex < 0)
 		return {};
 
-#ifdef SURREAL_BADGE
-	engine->render->Device->FinishLast();
-#endif
-
 	LightMapIndex& lmindex = model->LightMap[lightmapIndex];
 
 	uint32_t ambientID = (((uint32_t)zoneActor->AmbientHue()) << 16) | (((uint32_t)zoneActor->AmbientSaturation()) << 8) | (uint32_t)zoneActor->AmbientBrightness();
@@ -176,13 +172,11 @@ TextureInfo LightSystem::GetLightmap(UModel* model, int lightmapIndex, const Coo
 		{
 #ifdef SURREAL_BADGE
 			if (lmtexture)
-				LightmapBytes -= lmtexture->Mip.Data.size();
+				LightmapBytes -= lmtexture->Bytes();
 			lmtexture = std::make_unique<LightmapTexture>();
 			lmtexture->Format = TextureFormat::BGRA8;
 			lmtexture->Mip.Width = Builder.Width();
 			lmtexture->Mip.Height = Builder.Height();
-			lmtexture->Mip.Data.resize((size_t)lmtexture->Mip.Width * lmtexture->Mip.Height * 4);
-			LightmapBytes += lmtexture->Mip.Data.size();
 #else
 			lmtexture = std::make_unique<LightmapTexture>();
 			lmtexture->Format = TextureFormat::RGBA32_F;
@@ -241,7 +235,13 @@ TextureInfo LightSystem::GetLightmap(UModel* model, int lightmapIndex, const Coo
 
 		Builder.AddDynamicLights(model, lightmapIndex, TempDynLightList);
 
+#ifdef SURREAL_BADGE
+		LightmapBytes -= lmtexture->Bytes();
+		UnrealMipmap& lmmip = lmtexture->NextMip();
+		LightmapBytes += lmtexture->Bytes();
+#else
 		UnrealMipmap& lmmip = lmtexture->Mip;
+#endif
 		const vec3* src = Builder.Pixels();
 		int count = lmmip.Width * lmmip.Height;
 #ifdef SURREAL_BADGE
@@ -277,7 +277,11 @@ TextureInfo LightSystem::GetLightmap(UModel* model, int lightmapIndex, const Coo
 	texinfo.bRealtimeChanged = bRealtimeChanged;
 	texinfo.CacheID = cacheID;
 	texinfo.Format = lmtexture->Format;
+#ifdef SURREAL_BADGE
+	texinfo.Mips = &lmtexture->CurrentMip();
+#else
 	texinfo.Mips = &lmtexture->Mip;
+#endif
 	texinfo.NumMips = 1;
 	texinfo.USize = texinfo.Mips[0].Width;
 	texinfo.VSize = texinfo.Mips[0].Height;

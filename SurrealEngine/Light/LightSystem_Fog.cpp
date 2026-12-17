@@ -66,7 +66,6 @@ TextureInfo LightSystem::GetFogmap(UModel* model, int lightmapIndex, const Coord
 	}
 	if (FogBallsInFront.empty())
 		return {};
-	engine->render->Device->FinishLast();
 #endif
 
 	uint32_t ambientID = (((uint32_t)zoneActor->AmbientHue()) << 16) | (((uint32_t)zoneActor->AmbientSaturation()) << 8) | (uint32_t)zoneActor->AmbientBrightness();
@@ -82,7 +81,6 @@ TextureInfo LightSystem::GetFogmap(UModel* model, int lightmapIndex, const Coord
 		fogtexture->Format = TextureFormat::BGRA8;
 		fogtexture->Mip.Width = lmindex.UClamp;
 		fogtexture->Mip.Height = lmindex.VClamp;
-		fogtexture->Mip.Data.resize((size_t)lmindex.UClamp * lmindex.VClamp * 4);
 #elif 1 // Float high quality lightmaps
 		UnrealMipmap fogmip;
 		fogmip.Width = lmindex.UClamp;
@@ -113,14 +111,22 @@ TextureInfo LightSystem::GetFogmap(UModel* model, int lightmapIndex, const Coord
 
 	if (firstDrawThisScene)
 	{
+#ifdef SURREAL_BADGE
+		UpdateFogmapTexture((uint32_t*)fogtexture->NextMip().Data.data(), model, coords, lightmapIndex, zoneActor);
+#else
 		UpdateFogmapTexture((uint32_t*)fogtexture->Mip.Data.data(), model, coords, lightmapIndex, zoneActor);
+#endif
 	}
 
 	TextureInfo texinfo;
 	texinfo.CacheID = cacheID;
 	texinfo.bRealtimeChanged = firstDrawThisScene;
 	texinfo.Format = fogtexture->Format;
+#ifdef SURREAL_BADGE
+	texinfo.Mips = &fogtexture->CurrentMip();
+#else
 	texinfo.Mips = &fogtexture->Mip;
+#endif
 	texinfo.NumMips = 1;
 	texinfo.USize = texinfo.Mips[0].Width;
 	texinfo.VSize = texinfo.Mips[0].Height;

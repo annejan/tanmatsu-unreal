@@ -1,6 +1,12 @@
 
 #include "Precomp.h"
 #include "UFractalTexture.h"
+#ifdef SURREAL_BADGE
+#include "Engine.h"
+#include "Packages/Engine/Actors/Info/ULevelInfo.h"
+#include "Render/RenderSubsystem.h"
+#include "RenderDevice/RenderDevice.h"
+#endif
 
 void UFractalTexture::Load(ObjectStream* stream)
 {
@@ -24,3 +30,33 @@ void UFractalTexture::Save(PackageStreamWriter* stream)
 {
 	UTexture::Save(stream);
 }
+
+#ifdef SURREAL_BADGE
+void UFractalTexture::Update(float elapsed)
+{
+	// Fire has to burn for a while before it is seen
+	int steps = Primed ? 0 : PrimeCount();
+	PrimeCurrent() = PrimeCount();
+	Primed = true;
+
+	const float step = 1.0f / (MaxFrameRate() > 0.0f ? MaxFrameRate() : 25.0f);
+	Accumulator() += elapsed;
+	if (Accumulator() > step) // At most one step a frame, as in UTexture
+	{
+		steps++;
+		Accumulator() = std::min(Accumulator() - step, step);
+	}
+	if (steps)
+		engine->render->Device->UpdateTexture(this, steps, engine->LevelInfo->TimeSeconds());
+}
+
+void UFractalTexture::RunSteps(int steps, float time)
+{
+	StepTime = time;
+	for (int i = 0; i < steps; i++)
+	{
+		TextureModified = false;
+		UpdateFrame();
+	}
+}
+#endif

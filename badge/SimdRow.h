@@ -8,7 +8,7 @@ struct alignas(16) SimdJob
 {
 	// Constants in the order in which the loop reads them, 8 times the same number each
 	enum { Two, UMask, VMask, VScale, WordScale, ByteScale, ByteMask, Low8, One, Full,
-		BlendOne, BlendHigh5, BlendUnit, Blend32, BlendHigh6, Blend2048, RedScale, RedMask, GreenScale, GreenMask, One2, Sign, NumConstants };
+		BlendOne, BlendHigh5, BlendUnit, Blend32, BlendHigh6, BlendBlue, RedScale, RedMask, GreenScale, GreenMask, One2, Sign, NumConstants };
 	uint16_t Constants[NumConstants][8];
 	uint16_t Lanes[4][8];       // 0 to 7 times 256, 0 to 7, 8 to 15 times 256, 8 to 15
 	int16_t Light[2][8];        // Work space: the light of the first pixel, and the step

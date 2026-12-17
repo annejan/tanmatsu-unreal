@@ -10,6 +10,14 @@ public:
 	void Load(ObjectStream* stream) override;
 	void Save(PackageStreamWriter* stream) override;
 
+#ifdef SURREAL_BADGE
+	// The second core makes the pixels, in the order of the drawing
+	void Update(float elapsed) override;
+	void RunSteps(int steps, float time);
+	bool TextureModified = false; // Of the second core, in place of the one in UTexture
+	float StepTime = 0.0f;
+#endif
+
 	uint8_t& AuxPhase() { return Value<uint8_t>(PropOffsets_FractalTexture.AuxPhase); }
 	uint8_t& DrawPhase() { return Value<uint8_t>(PropOffsets_FractalTexture.DrawPhase); }
 	int& GlobalPhase() { return Value<int>(PropOffsets_FractalTexture.GlobalPhase); }

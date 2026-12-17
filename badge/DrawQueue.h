@@ -23,6 +23,8 @@ public:
 	Command* Reserve(uint32_t type, size_t size); // Waits for room
 	void Commit();
 	void Finish(); // Waits until all is drawn
+	uint32_t Mark() const { return Next; }
+	void FinishTo(uint32_t mark); // Waits until all from before the mark is drawn
 	long long WaitTime = 0; // See BadgeInstructions()
 
 private:

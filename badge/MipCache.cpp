@@ -6,20 +6,19 @@
 #include "Package/PackageStream.h"
 #include "Utils/File.h"
 #include <algorithm>
+#include <atomic>
 #include <mutex>
 #include <vector>
 
 size_t MipCache::Budget = 2560 * 1024;
 size_t MipCache::Held = 0;
-long MipCache::Loads = 0;
-size_t MipCache::BytesRead = 0;
-long long MipCache::LoadTime = 0;
+std::atomic<uint32_t> MipCache::Loads, MipCache::BytesRead, MipCache::LoadTime;
 
 static std::vector<UnrealMipmap*> Cached;
-static uint32_t Frame = 1;
+static std::atomic<uint32_t> Frame{ 1 };
 static std::mutex Mutex; // Both cores ask for pixels
 
-void MipCache::NextFrame() { Frame++; }
+void MipCache::NextFrame() { Frame.fetch_add(1, std::memory_order_relaxed); }
 
 // Files of its own: the engine reads from those of the package manager at the same time
 static PackageStream* Open(Package* package)
@@ -73,7 +72,8 @@ const uint8_t* UnrealMipmap::Pixels()
 		size_t oldest = 0;
 		for (size_t i = 1; i < Cached.size(); i++)
 			if (Cached[i]->Slot.LastUsed < Cached[oldest]->Slot.LastUsed) oldest = i;
-		if (Cached[oldest]->Slot.LastUsed == Frame) break; // In use: go over the budget
+		// In use: go over the budget. The engine is up to one picture ahead of the second core, which counts them.
+		if (Frame - Cached[oldest]->Slot.LastUsed < 2) break;
 		Drop(oldest);
 	}
 
@@ -86,7 +86,7 @@ const uint8_t* UnrealMipmap::Pixels()
 	MipCache::Held += FileSize;
 	MipCache::Loads++;
 	MipCache::BytesRead += FileSize;
-	MipCache::LoadTime += BadgeInstructions() - start;
+	MipCache::LoadTime += (uint32_t)(BadgeInstructions() - start);
 	Slot.Ready.store(Data.data(), std::memory_order_release);
 	return Data.data();
 }

@@ -3,11 +3,13 @@
 #include "MaskClipper.h"
 #include "DrawQueue.h"
 #include <memory>
+#include <new>
 #include <vector>
 
 // Software renderer for the badge: RGB565, 16-bit depth, no GPU. The calls of the engine are copied into a queue
-// and drawn on the second core, which goes on after Unlock, while the engine does its next tick
-// and works out what is visible. FinishLast waits for it.
+// and drawn on the second core, which goes on after Unlock, while the engine prepares the next picture.
+// It is at most one picture behind: Unlock waits for the one before. What a picture is drawn from
+// (textures, light maps) must stay as it is until then.
 class SoftRenderDevice : public RenderDevice
 {
 public:
@@ -16,6 +18,7 @@ public:
 
 	void Flush(bool AllowPrecache) override { Finish(); }
 	void FinishLast() override;
+	void UpdateTexture(UFractalTexture* texture, int steps, float time) override;
 	void Finish() { if (Queue) Queue->Finish(); }
 	void Lock(vec4 FlashScale, vec4 FlashFog, vec4 ScreenClear, uint8_t* HitData, int* HitSize) override;
 	void Unlock(bool Blit) override;
@@ -64,6 +67,15 @@ private:
 		bool Rgba = false;
 	};
 
+	// The vector instructions need places that are a multiple of 16; the badge's heap gives multiples of 4
+	template<typename T> struct Aligned
+	{
+		using value_type = T;
+		T* allocate(size_t n) { return (T*)::operator new(n * sizeof(T), std::align_val_t(64)); }
+		void deallocate(T* p, size_t) { ::operator delete(p, std::align_val_t(64)); }
+		bool operator==(const Aligned&) const { return true; }
+	};
+
 	// What is linear on the screen: 1/z, and each attribute over z
 	struct Linear { float At, X, Y; };
 	struct Shade
@@ -81,7 +93,7 @@ private:
 	};
 
 	// The commands in the queue. Spans, vertices or points come after the struct.
-	enum class Draw : uint32_t { Clear, ClearZ, Scene, StencilRef, Surface, Polygon, Portal, Tile, EndFlash, Present };
+	enum class Draw : uint32_t { Clear, ClearZ, Scene, StencilRef, Surface, Polygon, Portal, Tile, EndFlash, Present, Texture };
 	struct SceneState
 	{
 		mat4 ToView;
@@ -105,6 +117,7 @@ private:
 	struct PolygonCommand : DrawQueue::Command { TextureInfo Tex; uint32_t PolyFlags; int Count; };
 	struct PortalCommand : DrawQueue::Command { StencilPolygonType Kind; vec4 Plane; int Count, Depth; };
 	struct TileCommand : DrawQueue::Command { TextureInfo Tex; float X, Y, XL, YL, U, V, UL, VL; vec4 Color; uint32_t PolyFlags; };
+	struct TextureCommand : DrawQueue::Command { UFractalTexture* Texture; int Steps; float Time; };
 	struct FlashCommand : DrawQueue::Command { vec4 Scale, Fog; };
 	template<typename T> T* Reserve(Draw type, size_t extra = 0) { return static_cast<T*>(Queue->Reserve((uint32_t)type, sizeof(T) + extra)); }
 
@@ -128,6 +141,7 @@ private:
 
 	std::unique_ptr<DrawQueue> Queue;
 	bool LastPending = false;
+	uint32_t LastEnd = 0; // In the queue
 	vec4 FlashScale, FlashFog;
 
 	// What follows belongs to the second core between Lock and Unlock
@@ -136,9 +150,10 @@ private:
 	std::vector<uint16_t> Buffer; // Without Present
 	uint16_t* Color = nullptr;
 	struct { uint16_t* Picture = nullptr; Counts Count; } Complete;
-	std::vector<uint16_t> Depth;
+	std::vector<uint16_t, Aligned<uint16_t>> Depth;
 	std::vector<uint8_t> Stencil;
 	uint8_t StencilRef = 0;
+	uint32_t Read[3] = {}; // The counts of MipCache at the end of the last picture
 
 	SceneState Scene;
 };
