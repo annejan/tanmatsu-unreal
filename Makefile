@@ -23,6 +23,12 @@ ifeq ($(RELEASE), 1)
 VARIANT := -release
 VARIANT_SDKCONFIG := ;sdkconfigs/release
 endif
+# PSRAM_CODE_KB=<n>: the engine's code runs from PSRAM (main/psram_code/), in a
+# build folder of its own.
+PSRAM_CODE_KB ?= 0
+ifneq ($(PSRAM_CODE_KB), 0)
+VARIANT := $(VARIANT)-psram
+endif
 IDF_VERSION ?= v6.0.2
 BUILD ?= build/$(DEVICE)$(VARIANT)
 SDKCONFIG_DEFAULTS ?= sdkconfigs/general;sdkconfigs/$(DEVICE)$(VARIANT_SDKCONFIG)
@@ -44,7 +50,7 @@ else
 $(error "Unreal runs on the Tanmatsu only: DEVICE=tanmatsu")
 endif
 
-IDF_PARAMS := -B $(BUILD) -DDEVICE=$(DEVICE) -DSDKCONFIG_DEFAULTS="$(SDKCONFIG_DEFAULTS)" -DSDKCONFIG=$(SDKCONFIG) -DIDF_TARGET=$(IDF_TARGET)
+IDF_PARAMS := -B $(BUILD) -DDEVICE=$(DEVICE) -DSDKCONFIG_DEFAULTS="$(SDKCONFIG_DEFAULTS)" -DSDKCONFIG=$(SDKCONFIG) -DIDF_TARGET=$(IDF_TARGET) -DUE_PSRAM_CODE_KB=$(PSRAM_CODE_KB)
 
 export IDF_PATH
 export IDF_TOOLS_PATH
