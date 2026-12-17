@@ -10,6 +10,8 @@ extern "C" {
 int ue_speed_test(const char* folder, const char* map, int seconds);
 /// Frames made since the start.
 extern volatile unsigned ue_frames;
+/// The app leaves: no more pictures.
+extern volatile bool ue_leaving;
 #ifdef __cplusplus
 }
 #endif

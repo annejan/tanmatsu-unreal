@@ -32,7 +32,7 @@ extern "C" { volatile unsigned ue_frames; }
 
 namespace
 {
-	struct FrameTime { uint32_t Tick, Draw, Raster, Present; uint32_t Pixels; uint16_t Surfaces, Meshes, Loads, ReadKB; };
+	struct FrameTime { uint32_t Wall, Tick, Draw, Raster, Load, Present; uint32_t Pixels; uint16_t Surfaces, Meshes, Loads, ReadKB; };
 	enum { MaxFrames = 4000, TurnFrames = 24, Stops = 16 };
 	FrameTime* Times;
 	std::string Folder;
@@ -67,7 +67,11 @@ void BadgeCamera()
 bool BadgeFrame(long long tick, long long draw)
 {
 	auto* dev = static_cast<SoftRenderDevice*>(engine->window->GetRenderDevice());
-	if (!StartUs) { StartUs = esp_timer_get_time(); EndUs = StartUs + SecondsUs; }
+	const int64_t now = esp_timer_get_time();
+	static int64_t last;
+	const uint32_t wall = last ? (uint32_t)(now - last) : 0; // From the end of the last drawing to this one's
+	last = now;
+	if (!StartUs) { StartUs = now; EndUs = now + SecondsUs; }
 
 	int64_t t = esp_timer_get_time();
 	const int w = engine->window->GetPixelWidth(), h = engine->window->GetPixelHeight();
@@ -75,24 +79,29 @@ bool BadgeFrame(long long tick, long long draw)
 	NextPicture ^= 1;
 	while (tpk_display_picture_busy(picture)) vTaskDelay(1);
 	if (dev->Pixels()) memcpy(picture, dev->Pixels(), (size_t)w * h * 2);
+	if (ue_leaving) vTaskDelay(portMAX_DELAY); // The app restarts: the PPA must be idle
 	tpk_display_present_async(picture);
 	uint32_t present = (uint32_t)(esp_timer_get_time() - t);
 
 	if (Times && ue_frames < MaxFrames)
-		Times[ue_frames] = { (uint32_t)tick, (uint32_t)draw, (uint32_t)dev->Count.RasterTime, present, (uint32_t)dev->Count.Pixels,
+		Times[ue_frames] = { wall, (uint32_t)tick, (uint32_t)draw, (uint32_t)dev->Count.RasterTime, (uint32_t)MipCache::LoadTime, present, (uint32_t)dev->Count.Pixels,
 			(uint16_t)dev->Count.Surfaces, (uint16_t)dev->Count.MeshPolys, (uint16_t)MipCache::Loads, (uint16_t)(MipCache::BytesRead / 1024) };
 	dev->Count = {};
-	MipCache::Loads = 0; MipCache::BytesRead = 0;
+	MipCache::Loads = 0; MipCache::BytesRead = 0; MipCache::LoadTime = 0;
 
 	if (ue_frames % 96 == 5)
 	{
+		// The time of the picture is not the game's: hide it from its clock and from ours
+		int64_t s = esp_timer_get_time();
 		dev->SavePPM((Folder + "/shot" + std::to_string(ue_frames / 96) + ".ppm").c_str());
 		BadgeHeap("frame");
+		s = esp_timer_get_time() - s;
+		engine->lastTime += s; EndUs += s; last += s;
 	}
 	ue_frames = ue_frames + 1;
 	tpk_crashlog_progress();
 	vTaskDelay(1); // The idle task of this core
-	return esp_timer_get_time() < EndUs;
+	return ue_frames < TurnFrames * Stops && esp_timer_get_time() < EndUs;
 }
 
 static uint32_t Percentile(std::vector<uint32_t>& v, int p) { return v.empty() ? 0 : v[std::min(v.size() - 1, v.size() * p / 100)]; }
@@ -101,25 +110,25 @@ static void Report()
 {
 	const int n = std::min<int>(ue_frames, MaxFrames);
 	std::vector<uint32_t> all;
-	uint64_t tick = 0, draw = 0, raster = 0, present = 0, pixels = 0;
+	uint64_t wall = 0, tick = 0, draw = 0, raster = 0, load = 0, present = 0, pixels = 0;
 	for (int i = 0; i < n; i++)
 	{
 		const FrameTime& f = Times[i];
-		all.push_back(f.Tick + f.Draw + f.Present);
-		tick += f.Tick; draw += f.Draw; raster += f.Raster; present += f.Present; pixels += f.Pixels;
+		if (i) all.push_back(f.Wall);
+		wall += f.Wall; load += f.Load; tick += f.Tick; draw += f.Draw; raster += f.Raster; present += f.Present; pixels += f.Pixels;
 	}
 	std::sort(all.begin(), all.end());
-	if (n)
-		tpk_sdlog_printf("UE result: %d frames; average tick %.1f ms, draw %.1f ms of which raster %.1f ms, present %.1f ms, %u pixels; frame p10 %.1f p50 %.1f p90 %.1f worst %.1f ms\n",
-			n, tick / 1e3 / n, draw / 1e3 / n, raster / 1e3 / n, present / 1e3 / n, (unsigned)(pixels / n),
+	if (n > 1)
+		tpk_sdlog_printf("UE result: %d frames, %d of %d stops; average frame %.1f ms: tick %.1f ms, draw %.1f ms of which raster %.1f ms and card %.1f ms, present %.1f ms, %u pixels; frame p10 %.1f p50 %.1f p90 %.1f worst %.1f ms\n",
+			n, n / TurnFrames, Stops, wall / 1e3 / (n - 1), tick / 1e3 / n, draw / 1e3 / n, raster / 1e3 / n, load / 1e3 / n, present / 1e3 / n, (unsigned)(pixels / n),
 			Percentile(all, 10) / 1e3, Percentile(all, 50) / 1e3, Percentile(all, 90) / 1e3, all.back() / 1e3);
 	if (FILE* f = fopen((Folder + "/frames.csv").c_str(), "w"))
 	{
-		fprintf(f, "frame,tick_us,draw_us,raster_us,present_us,pixels,surfaces,meshes,loads,read_kb\n");
+		fprintf(f, "frame,wall_us,tick_us,draw_us,raster_us,load_us,present_us,pixels,surfaces,meshes,loads,read_kb\n");
 		for (int i = 0; i < n; i++)
 		{
 			const FrameTime& t = Times[i];
-			fprintf(f, "%d,%u,%u,%u,%u,%u,%u,%u,%u,%u\n", i, (unsigned)t.Tick, (unsigned)t.Draw, (unsigned)t.Raster, (unsigned)t.Present, (unsigned)t.Pixels, t.Surfaces, t.Meshes, t.Loads, t.ReadKB);
+			fprintf(f, "%d,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u\n", i, (unsigned)t.Wall, (unsigned)t.Tick, (unsigned)t.Draw, (unsigned)t.Raster, (unsigned)t.Load, (unsigned)t.Present, (unsigned)t.Pixels, t.Surfaces, t.Meshes, t.Loads, t.ReadKB);
 		}
 		fclose(f);
 	}

@@ -18,7 +18,7 @@ idf_component_register(
 	LDFRAGMENTS linker.lf
 )
 target_compile_definitions(${COMPONENT_LIB} PRIVATE SURREAL_BADGE UNIX _UNIX PATH_MAX=1024)
-target_compile_options(${COMPONENT_LIB} PRIVATE -w -fno-math-errno $<$<COMPILE_LANGUAGE:CXX>:-std=gnu++20>)
+target_compile_options(${COMPONENT_LIB} PRIVATE -w -fsigned-char -fno-math-errno $<$<COMPILE_LANGUAGE:CXX>:-std=gnu++20>)
 target_precompile_headers(${COMPONENT_LIB} PRIVATE $<$<COMPILE_LANGUAGE:CXX>:${ROOT}/SurrealEngine/Precomp.h>)
 # What runs in each frame is built for speed, the rest for size.
 foreach(src ${SOURCES} ${ROOT}/badge/SoftRenderDevice.cpp)

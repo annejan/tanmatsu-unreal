@@ -15,6 +15,7 @@
 #include "bsp/device.h"
 #include "bsp/display.h"
 #include "bsp/storage.h"
+#include "esp_attr.h"
 #include "esp_app_desc.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
@@ -36,24 +37,46 @@ static char const TAG[] = "unreal";
 #define LOAD_SECONDS 240  // the longest start and load before we give up
 
 static char map[64]  = "DmDeathFan";
-static int  seconds  = 60;
+static int  seconds  = 120;  // the tour of 384 frames ends the test sooner
 static bool profiling;
-static volatile bool leaving;
+volatile bool ue_leaving;
+
+// Set while the test runs, and kept over a restart: a stall, a watchdog or a
+// panic restarts this same app, which must then leave and not run again.
+#define RUN_MAGIC 0x554E5231
+static RTC_NOINIT_ATTR uint32_t run_magic;
+
+// Takes the badge back to the launcher whatever hangs: the start-up, the card,
+// the engine or the way out. Armed from the first moment to the last.
+static esp_timer_handle_t exit_timer;
+
+static void hard_exit(void* arg) {
+    run_magic = 0;
+    bsp_device_restart_to_launcher();
+}
+
+static void exit_in(int secs) {
+    esp_timer_stop(exit_timer);
+    esp_timer_start_once(exit_timer, secs * 1000000LL);
+}
 
 static void leave(const char* why) {
-    if (leaving) {
+    if (ue_leaving) {
         vTaskDelay(portMAX_DELAY);
     }
-    leaving = true;
+    ue_leaving = true;  // BadgeFrame() makes no more pictures
+    exit_in(15);
     tpk_crashlog_pause(true);
     ESP_LOGI(TAG, "Leaving: %s", why);
     tpk_sdlog_flush();
-    tpk_display_present_wait_ms(500);
     // The session that reads the console waits for this line.
     tpk_sdlog_printf("AUTORUN done: %s\n", why);
     tpk_sdlog_flush();
     tpk_sdlog_stop();
     vTaskDelay(pdMS_TO_TICKS(200));
+    // Last: a restart while the PPA works hangs the badge (tanmatsu-halflife build 35)
+    tpk_display_present_wait_ms(500);
+    run_magic = 0;
     bsp_device_restart_to_launcher();
     vTaskDelay(portMAX_DELAY);
 }
@@ -66,18 +89,8 @@ void __wrap_exit(int status) {
 }
 
 // Leaves even when the engine hangs: above its priority, on the other core.
-// When the log or the card hangs too, a second timer restarts without them.
-static void hard_exit(void* arg) {
-    bsp_device_restart_to_launcher();
-}
-
 static void guard_task(void* arg) {
-    const esp_timer_create_args_t args = {.callback = hard_exit, .name = "ue-guard"};
-    esp_timer_handle_t            timer;
     vTaskDelay(pdMS_TO_TICKS((LOAD_SECONDS + seconds) * 1000));
-    if (esp_timer_create(&args, &timer) == ESP_OK) {
-        esp_timer_start_once(timer, 15 * 1000000);
-    }
     leave("time is up, the engine hangs or is too slow");
 }
 
@@ -93,7 +106,14 @@ static void engine_task(void* arg) {
 }
 
 void app_main(void) {
-    const bool crashed = tpk_crashlog_pending();
+    const bool crashed    = tpk_crashlog_pending();
+    const bool unfinished = run_magic == RUN_MAGIC;
+    run_magic             = 0;
+    const esp_timer_create_args_t exit_args = {.callback = hard_exit, .name = "ue-exit"};
+    if (esp_timer_create(&exit_args, &exit_timer) != ESP_OK) {
+        bsp_device_restart_to_launcher();
+    }
+    exit_in(60);
 
     esp_err_t res = nvs_flash_init();
     if (res != ESP_OK) {
@@ -129,8 +149,8 @@ void app_main(void) {
     tpk_crashlog_report();
     tpk_crashlog_report_stall();
     tpk_sdlog_flush();
-    if (crashed) {
-        leave("the last run crashed, see above");
+    if (crashed || unfinished) {
+        leave("the last run crashed or hung, see above");
     }
 
     FILE* f = fopen(DATA_DIR "/run.txt", "r");
@@ -156,6 +176,8 @@ void app_main(void) {
              (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
     tpk_sdlog_flush();
 
+    run_magic = RUN_MAGIC;
+    exit_in(LOAD_SECONDS + seconds + 30);
     xTaskCreatePinnedToCore(guard_task, "ue-guard", 4096, NULL, 10, NULL, 1);
     tpk_crashlog_watch();
     if (xTaskCreatePinnedToCoreWithCaps(engine_task, "ue-engine", ENGINE_STACK, NULL, 5, NULL, 0,
