@@ -559,7 +559,7 @@ template<bool Blended, int Maps> void SoftRenderDevice::DrawSpans(const Shade& s
 				const float xm = middle + 0.5f, ym = y + 0.5f, zm = 1.0f / (g[0].At + g[0].Y * ym + g[0].X * xm);
 				float most = 0.0f;
 				for (int i = 3; i < Attrs; i++) most = std::max(most, std::fabs((g[i].Y - (g[i].At + g[i].Y * ym + g[i].X * xm) * zm * g[0].Y) * zm));
-				const int shift = most <= 64.0f ? 3 : most <= 128.0f ? 2 : 1;
+				const int shift = most <= 32.0f ? 4 : most <= 64.0f ? 3 : most <= 128.0f ? 2 : 1;
 				if (shift != gridShift) { gridShift = shift; memset(gridLine, -1, sizeof(gridLine)); }
 			}
 		}
