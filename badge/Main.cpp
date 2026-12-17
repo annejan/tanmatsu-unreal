@@ -82,7 +82,6 @@ bool BadgeFrame(long long tick, long long draw)
 		if (!Prefix.empty()) dev->SavePPM((Prefix + std::to_string(FrameNo) + ".ppm").c_str());
 	}
 	if (BadgeFlybyDone()) fprintf(stderr, "FLYBY done at frame %d\n", FrameNo);
-	if (FrameNo == Frames) dev->Finish();
 	return FrameNo < Frames;
 }
 

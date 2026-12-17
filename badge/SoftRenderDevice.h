@@ -11,6 +11,7 @@ class SoftRenderDevice : public RenderDevice
 {
 public:
 	SoftRenderDevice(Widget* viewport);
+	~SoftRenderDevice() { Queue.reset(); } // The last picture may still be drawn: before the buffers go
 
 	void Flush(bool AllowPrecache) override { Finish(); }
 	void Finish() { if (Queue) Queue->Finish(); }
