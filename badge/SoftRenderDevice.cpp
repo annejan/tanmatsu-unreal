@@ -1,6 +1,7 @@
 #include "Precomp.h"
 #include "SoftRenderDevice.h"
 #include "GameWindow.h"
+#include "SimdRow.h"
 #include "MipCache.h"
 #include "BadgeStats.h"
 #include "Packages/Engine/Resources/Level/UModel.h"
@@ -193,6 +194,9 @@ void SoftRenderDevice::DrawStencilPolygon(StencilPolygonType, const vec3*, int) 
 void SoftRenderDevice::Run(const DrawQueue::Command& c)
 {
 	TIME_RASTER;
+#ifndef ESP_PLATFORM
+	Capture(c);
+#endif
 	switch ((Draw)c.Type)
 	{
 	case Draw::Clear:
@@ -270,11 +274,12 @@ int SoftRenderDevice::Clip(Vert* v, int n, int attrs)
 	return n;
 }
 
-SoftRenderDevice::Sampler SoftRenderDevice::GetMip(const TextureInfo& t, int mip) const
+SoftRenderDevice::Sampler SoftRenderDevice::GetMip(const TextureInfo& t, int mip, int* chosen) const
 {
 	Sampler s;
 	mip = clampi(mip, 0, t.NumMips - 1);
 	while (mip > 0 && !t.Mips[mip].HasPixels()) mip--;
+	if (chosen) *chosen = mip;
 	UnrealMipmap& m = t.Mips[mip];
 	if (!m.HasPixels()) return s;
 	s.W = m.Width; s.H = m.Height;
@@ -307,24 +312,8 @@ void SoftRenderDevice::SampleLight(const TextureInfo& lm, float u, float v, floa
 	}
 }
 
-// As above, in whole numbers: each channel is 0 to 65280, red and blue in one word, alpha and green in another
-static inline __attribute__((always_inline)) void SampleMap(const UnrealMipmap& m, float u, float v, uint32_t& rb, uint32_t& ag)
-{
-	const uint32_t* d = (const uint32_t*)m.Data.data(); // BGRA
-	const int ui = (int)(std::min(std::max(u - 0.5f, 0.0f), (float)(m.Width - 1)) * 256.0f);
-	const int vi = (int)(std::min(std::max(v - 0.5f, 0.0f), (float)(m.Height - 1)) * 256.0f);
-	const int x = ui >> 8, y = vi >> 8;
-	const uint32_t fx = ui & 255, fy = vi & 255, gx = 256 - fx, gy = 256 - fy;
-	const uint32_t* a = d + y * m.Width + x;
-	const uint32_t* c = y + 1 < m.Height ? a + m.Width : a;
-	const int right = x + 1 < m.Width ? 1 : 0;
-	const uint32_t a0 = a[0], a1 = a[right], c0 = c[0], c1 = c[right], two = 0xff00ff;
-	rb = ((((a0 & two) * gx + (a1 & two) * fx) >> 8) & two) * gy + ((((c0 & two) * gx + (c1 & two) * fx) >> 8) & two) * fy;
-	ag = (((((a0 >> 8) & two) * gx + ((a1 >> 8) & two) * fx) >> 8) & two) * gy + (((((c0 >> 8) & two) * gx + ((c1 >> 8) & two) * fx) >> 8) & two) * fy;
-}
-
 // The texel area of one pixel in the middle of the row gives the mip level
-SoftRenderDevice::Sampler SoftRenderDevice::PickMip(const Shade& s, float yc, int x0, int x1) const
+SoftRenderDevice::Sampler SoftRenderDevice::PickMip(const Shade& s, float yc, int x0, int x1, int* chosen) const
 {
 	const Linear* g = s.G;
 	float xm = (x0 + x1) * 0.5f, zm = 1.0f / (g[0].At + g[0].Y * yc + g[0].X * xm);
@@ -334,175 +323,252 @@ SoftRenderDevice::Sampler SoftRenderDevice::PickMip(const Shade& s, float yc, in
 	float area = std::max(dudx * dudx + dvdx * dvdx, dudy * dudy + dvdy * dvdy);
 	int mip = 0;
 	while (area > 2.0f && mip < s.Tex->NumMips - 1) { area *= 0.25f; mip++; }
-	return GetMip(*s.Tex, mip);
+	return GetMip(*s.Tex, mip, chosen);
 }
 
-// 65536 / n, rounded up: a division for a short piece of a row
-static const int Inverse[17] = { 0, 65536, 32768, 21846, 16384, 13108, 10923, 9363, 8192, 7282, 6554, 5958, 5462, 5042, 4682, 4370, 4096 };
-static inline int divide(int v, int n) { return (int)(((long long)v * Inverse[n]) >> 16); }
+// The colours and the texture coordinates in 16 pixels of a row, linear. U and V: 65536 is a texel of the largest mip.
+// Light: 65536 * 2 is full, which makes a texel twice as bright. Fog: 65280.
+struct PieceValues { int U, V, R, G, B, FogR, FogG, FogB; };
+struct PieceTexture { const uint8_t* Data; const TextureColor* Palette; unsigned UMask, VMask, UShift, VShift; };
 
-// The common row: an opaque palette texture with its lightmap, and no test, for the BSP knows that nothing is nearer.
-template<bool WithFog> void SoftRenderDevice::NearestRow(const Shade& s, int y, int x0, int x1)
+template<bool Blended, bool WithFog> static inline __attribute__((always_inline))
+void DrawPiece(uint16_t* color, uint16_t* zb, int len, const PieceTexture& t, PieceValues a, const PieceValues& d, int z, const int dz)
 {
-	const float yc = y + 0.5f;
-	const Sampler t = PickMip(s, yc, x0, x1);
-	if (!t.Data) return;
-	const float mu = (float)t.W / s.Tex->USize * 65536.0f, mv = (float)t.H / s.Tex->VSize * 65536.0f;
-	const UnrealMipmap* const light = s.Light ? &s.Light->Mips[0] : nullptr;
 	const uint8_t* const data = t.Data;
 	const TextureColor* const palette = t.Palette;
-	const unsigned umask = t.UMask, vmask = t.VMask, ushift = t.UShift;
-
-	const float xc = x0 + 0.5f;
-	const int attrs = WithFog ? 7 : light ? 5 : 3;
-	float value[7], step[7];
-	for (int i = 0; i < attrs; i++)
+	const unsigned umask = t.UMask, vmask = t.VMask, ushift = t.UShift, vshift = t.VShift;
+	for (uint16_t* end = color + len; color != end; color++, zb++)
 	{
-		value[i] = s.G[i].At + s.G[i].Y * yc + s.G[i].X * xc;
-		step[i] = s.G[i].X;
-	}
-	// Light: 65536 * 2 is full, which makes a texel twice as bright. Fog: 65280.
-	// A bit more than nothing is the least: the steps of a row round down and must not pass 0.
-	struct Point { int U, V, Z, R, G, B, FogR, FogG, FogB; };
-	auto point = [&](Point& p) __attribute__((always_inline))
-	{
-		const float iz = std::min(std::max(value[0], 1e-6f), 1.0f), z = 1.0f / iz;
-		p.Z = (int)(iz * (DepthScale * 256.0f));
-		p.U = wrapToInt(value[1] * z * mu);
-		p.V = wrapToInt(value[2] * z * mv);
-		uint32_t r = 32768, g = 32768, b = 32768;
-		if (light)
+		if (!Blended || (z >> 8) + 2 >= *zb)
 		{
-			uint32_t rb, ag;
-			SampleMap(*light, value[3] * z, value[4] * z, rb, ag);
-			r = rb >> 16; g = ag & 0xffff; b = rb & 0xffff;
-		}
-		if (WithFog)
-		{
-			uint32_t rb, ag;
-			SampleMap(s.Fog->Mips[0], value[5] * z, value[6] * z, rb, ag);
-			p.FogR = (rb >> 16) + 64; p.FogG = (ag & 0xffff) + 64; p.FogB = (rb & 0xffff) + 64;
-			const uint32_t through = 256 - (ag >> 24);
-			r = (r * through) >> 8; g = (g * through) >> 8; b = (b * through) >> 8;
-		}
-		p.R = (int)(r * 2 + (r >> 7)) + 64; p.G = (int)(g * 2 + (g >> 7)) + 64; p.B = (int)(b * 2 + (b >> 7)) + 64;
-	};
-	Point a, e;
-	point(a);
-	uint16_t* color = &Color[(size_t)y * Width + x0];
-	uint16_t* zb = &Depth[(size_t)y * Width + x0];
-	int left = x1 - x0;
-	Count.Pixels += left;
-	while (left > 0)
-	{
-		const int len = std::min(16, left);
-		left -= len;
-		for (int i = 0; i < attrs; i++) value[i] += step[i] * len;
-		point(e);
-		Point d;
-		if (len == 16)
-		{
-			d.U = (e.U - a.U) >> 4; d.V = (e.V - a.V) >> 4; d.Z = (e.Z - a.Z) >> 4;
-			d.R = (e.R - a.R) >> 4; d.G = (e.G - a.G) >> 4; d.B = (e.B - a.B) >> 4;
-			if (WithFog) { d.FogR = (e.FogR - a.FogR) >> 4; d.FogG = (e.FogG - a.FogG) >> 4; d.FogB = (e.FogB - a.FogB) >> 4; }
-		}
-		else
-		{
-			d.U = divide(e.U - a.U, len); d.V = divide(e.V - a.V, len); d.Z = divide(e.Z - a.Z, len);
-			d.R = divide(e.R - a.R, len); d.G = divide(e.G - a.G, len); d.B = divide(e.B - a.B, len);
-			if (WithFog) { d.FogR = divide(e.FogR - a.FogR, len); d.FogG = divide(e.FogG - a.FogG, len); d.FogB = divide(e.FogB - a.FogB, len); }
-		}
-		for (uint16_t* end = color + len; color != end; color++, zb++)
-		{
-			const TextureColor p = palette[data[(((a.V >> 16) & vmask) << ushift) + ((a.U >> 16) & umask)]];
+			const TextureColor p = palette[data[((a.V >> vshift) & vmask) + ((a.U >> ushift) & umask)]];
 			int r = p.R * (a.R >> 8), g = p.G * (a.G >> 8), b = p.B * (a.B >> 8);
-			if (WithFog) { r += a.FogR; g += a.FogG; b += a.FogB; a.FogR += d.FogR; a.FogG += d.FogG; a.FogB += d.FogB; }
-			*color = pack565(std::min(r >> 8, 255), std::min(g >> 8, 255), std::min(b >> 8, 255));
-			*zb = (uint16_t)(a.Z >> 8);
-			a.U += d.U; a.V += d.V; a.Z += d.Z;
-			a.R += d.R; a.G += d.G; a.B += d.B;
+			if (WithFog) { r += a.FogR; g += a.FogG; b += a.FogB; }
+			r = std::min(r >> 8, 255); g = std::min(g >> 8, 255); b = std::min(b >> 8, 255);
+			if (!Blended)
+			{
+				*color = pack565(r, g, b);
+				*zb = (uint16_t)(z >> 8);
+			}
+			else if (r | g | b)
+			{
+				const int c = *color, r0 = (c >> 8) & 0xf8, g0 = (c >> 3) & 0xfc, b0 = (c << 3) & 0xf8;
+				*color = pack565(r + ((r0 * (255 - r) * 257) >> 16), g + ((g0 * (255 - g) * 257) >> 16), b + ((b0 * (255 - b) * 257) >> 16));
+			}
 		}
-		a = e;
+		z += dz; a.U += d.U; a.V += d.V;
+		a.R += d.R; a.G += d.G; a.B += d.B;
+		if (WithFog) { a.FogR += d.FogR; a.FogG += d.FogG; a.FogB += d.FogB; }
 	}
 }
 
-// A translucent palette texture, unlit or with a lightmap: the clouds of the sky, water, light beams
-template<bool WithFog> void SoftRenderDevice::TranslucentRow(const Shade& s, int y, int x0, int x1)
+// The common surfaces: a palette texture with its lightmap and fog. Opaque: no test, for the BSP knows that nothing
+// is nearer. Blended: translucent, such as the clouds of the sky, water and light beams.
+template<bool Blended, int Maps> void SoftRenderDevice::DrawSpans(const Shade& s, const PortalSpan* span, const PortalSpan* end)
 {
-	const float yc = y + 0.5f;
-	const Sampler t = PickMip(s, yc, x0, x1);
-	if (!t.Data) return;
-	const float mu = (float)t.W / s.Tex->USize * 65536.0f, mv = (float)t.H / s.Tex->VSize * 65536.0f;
-	const UnrealMipmap* const light = s.Light ? &s.Light->Mips[0] : nullptr;
-	const uint8_t* const data = t.Data;
-	const TextureColor* const palette = t.Palette;
-	const unsigned umask = t.UMask, vmask = t.VMask, ushift = t.UShift;
-	const float xc = x0 + 0.5f;
-	const int attrs = WithFog ? 7 : light ? 5 : 3;
-	float value[7], step[7];
-	for (int i = 0; i < attrs; i++)
+	const bool WithFog = Maps == 2;
+	const float mu = (float)s.Tex->Mips[0].Width / s.Tex->USize * 65536.0f, mv = (float)s.Tex->Mips[0].Height / s.Tex->VSize * 65536.0f;
+	const float ScaleZ = DepthScale * 256.0f;
+	const int dz = (int)(s.G[0].X * ScaleZ);
+
+	// 1/z, then over z: u and v, and 256 times the place in the lightmap and in the fogmap, where a texel begins at its middle
+	enum { Attrs = 3 + Maps * 2 };
+	Linear g[Attrs];
+	const float scale[7] = { 1.0f, mu, mv, 256.0f, 256.0f, 256.0f, 256.0f };
+	for (int i = 0; i < Attrs; i++)
 	{
-		value[i] = s.G[i].At + s.G[i].Y * yc + s.G[i].X * xc;
-		step[i] = s.G[i].X;
+		const float half = i < 3 ? 0.0f : 128.0f;
+		g[i] = { s.G[i].At * scale[i] - s.G[0].At * half, s.G[i].X * scale[i] - s.G[0].X * half, s.G[i].Y * scale[i] - s.G[0].Y * half };
 	}
-	struct Point { int U, V, Z, R, G, B, FogR, FogG, FogB; };
-	auto point = [&](Point& p) __attribute__((always_inline))
+	struct Map { const uint32_t* Data; int Width, LastX, LastY; float MaxU, MaxV; } maps[2] = {};
+	for (int i = 0; i < Maps; i++)
 	{
-		const float iz = std::min(std::max(value[0], 1e-6f), 1.0f), z = 1.0f / iz;
-		p.Z = (int)(iz * (DepthScale * 256.0f));
-		p.U = wrapToInt(value[1] * z * mu);
-		p.V = wrapToInt(value[2] * z * mv);
+		const UnrealMipmap& m = (i ? s.Fog : s.Light)->Mips[0];
+		maps[i] = { (const uint32_t*)m.Data.data(), m.Width, m.Width - 1, m.Height - 1, (m.Width - 1) * 256.0f, (m.Height - 1) * 256.0f };
+	}
+	// Each channel is 0 to 65280: red and blue in one word, alpha and green in another
+	auto sample = [](const Map& m, float u, float v, uint32_t& rb, uint32_t& ag) __attribute__((always_inline))
+	{
+		const unsigned ui = (unsigned)(int)std::min(std::max(u, 0.0f), m.MaxU), vi = (unsigned)(int)std::min(std::max(v, 0.0f), m.MaxV);
+		const int x = ui >> 8, y = vi >> 8;
+		const uint32_t fx = ui & 255, fy = vi & 255, gx = 256 - fx, gy = 256 - fy, two = 0xff00ff;
+		const uint32_t* a = m.Data + y * m.Width + x;
+		const uint32_t* c = y < m.LastY ? a + m.Width : a;
+		const int right = x < m.LastX ? 1 : 0;
+		const uint32_t a0 = a[0], a1 = a[right], c0 = c[0], c1 = c[right];
+		rb = ((((a0 & two) * gx + (a1 & two) * fx) >> 8) & two) * gy + ((((c0 & two) * gx + (c1 & two) * fx) >> 8) & two) * fy;
+		ag = (((((a0 >> 8) & two) * gx + ((a1 >> 8) & two) * fx) >> 8) & two) * gy + (((((c0 >> 8) & two) * gx + ((c1 >> 8) & two) * fx) >> 8) & two) * fy;
+	};
+	// A bit more than nothing is the least: the steps of a row round down and must not pass 0.
+	float z;
+	auto point = [&](const float* value, PieceValues& p) __attribute__((noinline))
+	{
+		z = 1.0f / std::max(value[0], 1e-6f);
+		p.U = wrapToInt(value[1] * z);
+		p.V = wrapToInt(value[2] * z);
 		uint32_t r = 32768, g = 32768, b = 32768;
-		if (light)
+		if (Maps)
 		{
 			uint32_t rb, ag;
-			SampleMap(*light, value[3] * z, value[4] * z, rb, ag);
+			sample(maps[0], value[3] * z, value[4] * z, rb, ag);
 			r = rb >> 16; g = ag & 0xffff; b = rb & 0xffff;
 		}
 		if (WithFog)
 		{
 			uint32_t rb, ag;
-			SampleMap(s.Fog->Mips[0], value[5] * z, value[6] * z, rb, ag);
+			sample(maps[1], value[5] * z, value[6] * z, rb, ag);
 			p.FogR = (rb >> 16) + 64; p.FogG = (ag & 0xffff) + 64; p.FogB = (rb & 0xffff) + 64;
 			const uint32_t through = 256 - (ag >> 24);
 			r = (r * through) >> 8; g = (g * through) >> 8; b = (b * through) >> 8;
 		}
 		p.R = (int)(r * 2 + (r >> 7)) + 64; p.G = (int)(g * 2 + (g >> 7)) + 64; p.B = (int)(b * 2 + (b >> 7)) + 64;
 	};
-	Point a, e;
-	point(a);
-	uint16_t* color = &Color[(size_t)y * Width + x0];
-	const uint16_t* zb = &Depth[(size_t)y * Width + x0];
-	int left = x1 - x0;
-	Count.Pixels += left;
-	while (left > 0)
+
+	static const bool simdWorks = SimdRow::Works();
+	const bool simd = simdWorks && !(Width & 15) && !((uintptr_t)Color & 15) && !((uintptr_t)&Depth[0] & 15) && std::abs(dz) < 32768;
+	bool simdTexture = false;
+	SimdJob job;
+	job.Constants[0][0] = 0;
+	// The light at the corners of rectangles of the screen, 16 wide and (1 << gridShift) high: two lines of corners
+	enum { GridWidth = 32 };
+	alignas(16) int16_t grid[2][GridWidth][8];
+	int16_t gridLine[2][GridWidth]; // Which line it is, or -1
+	int gridShift = -1;
+	auto corner = [&](int line, int column) -> const int16_t*
 	{
-		const int len = std::min(16, left);
-		left -= len;
-		for (int i = 0; i < attrs; i++) value[i] += step[i] * len;
-		point(e);
-		const int du = divide(e.U - a.U, len), dv = divide(e.V - a.V, len), dz = divide(e.Z - a.Z, len);
-		const int dr = divide(e.R - a.R, len), dg = divide(e.G - a.G, len), db = divide(e.B - a.B, len);
-		const int dfr = WithFog ? divide(e.FogR - a.FogR, len) : 0, dfg = WithFog ? divide(e.FogG - a.FogG, len) : 0, dfb = WithFog ? divide(e.FogB - a.FogB, len) : 0;
-		for (uint16_t* end = color + len; color != end; color++, zb++)
+		int16_t* const c = grid[line & 1][column];
+		if (gridLine[line & 1][column] != line)
 		{
-			if ((a.Z >> 8) + 2 >= *zb)
-			{
-				const TextureColor p = palette[data[(((a.V >> 16) & vmask) << ushift) + ((a.U >> 16) & umask)]];
-				int r = p.R * (a.R >> 8), g = p.G * (a.G >> 8), b = p.B * (a.B >> 8);
-				if (WithFog) { r += a.FogR; g += a.FogG; b += a.FogB; }
-				r = std::min(r >> 8, 255); g = std::min(g >> 8, 255); b = std::min(b >> 8, 255);
-				if (r | g | b)
-				{
-					const int d = *color, r0 = (d >> 8) & 0xf8, g0 = (d >> 3) & 0xfc, b0 = (d << 3) & 0xf8;
-					*color = pack565(r + ((r0 * (255 - r) * 257) >> 16), g + ((g0 * (255 - g) * 257) >> 16), b + ((b0 * (255 - b) * 257) >> 16));
-				}
-			}
-			a.U += du; a.V += dv; a.Z += dz;
-			a.R += dr; a.G += dg; a.B += db;
-			if (WithFog) { a.FogR += dfr; a.FogG += dfg; a.FogB += dfb; }
+			gridLine[line & 1][column] = line;
+			const float x = column * 16 + 0.5f, y = (line << gridShift) + 0.5f;
+			float value[Attrs];
+			for (int i = 0; i < Attrs; i++) value[i] = g[i].At + g[i].Y * y + g[i].X * x;
+			PieceValues p;
+			point(value, p);
+			c[0] = (p.R >> 3) + 16; c[1] = (p.G >> 3) + 16; c[2] = (p.B >> 3) + 16; c[3] = 0;
+			if (WithFog) { c[4] = (p.FogR >> 3) + 16; c[5] = (p.FogG >> 3) + 16; c[6] = (p.FogB >> 3) + 16; c[7] = 0; }
 		}
-		a = e;
+		return c;
+	};
+	PieceTexture t = {};
+	int mipY = -1000, mipX = 0;
+	for (; span != end; span++)
+	{
+		const int y = span->y, x0 = span->x0;
+		int left = span->x1 - x0;
+		// The mip level of one place does for the places near it
+		const int middle = x0 + left / 2;
+		if (std::abs(y - mipY) >= 8 || std::abs(middle - mipX) >= 64)
+		{
+			mipY = y; mipX = middle;
+			int mip = 0;
+			const Sampler m = PickMip(s, y + 0.5f, x0, span->x1, &mip);
+			t = { m.Data, m.Palette, (unsigned)m.UMask, (unsigned)m.VMask << m.UShift, 16u + mip, 16u + mip - m.UShift };
+			simdTexture = simd && m.UMask < 256 && m.VMask < 256;
+			if (simdTexture)
+			{
+				job.Setup(m.UMask, m.VMask, m.UShift, m.Data, m.Palette);
+				// At most 2 texels of the light from line to line
+				const float xm = middle + 0.5f, ym = y + 0.5f, zm = 1.0f / (g[0].At + g[0].Y * ym + g[0].X * xm);
+				float most = 0.0f;
+				for (int i = 3; i < Attrs; i++) most = std::max(most, std::fabs((g[i].Y - (g[i].At + g[i].Y * ym + g[i].X * xm) * zm * g[0].Y) * zm));
+				const int shift = most <= 64.0f ? 3 : most <= 128.0f ? 2 : 1;
+				if (shift != gridShift) { gridShift = shift; memset(gridLine, -1, sizeof(gridLine)); }
+			}
+		}
+		if (!t.Data) continue;
+		Count.Pixels += left;
+
+		const float yc = y + 0.5f;
+		float value[Attrs], start[Attrs];
+		for (int i = 0; i < Attrs; i++) start[i] = g[i].At + g[i].Y * yc + g[i].X * 0.5f;
+		uint16_t* color = &Color[(size_t)y * Width];
+		uint16_t* zb = &Depth[(size_t)y * Width];
+		int x = x0;
+		PieceValues a, e, d;
+		if (simdTexture)
+		{
+			// Pieces from a multiple of 16: the first can begin outside of the surface, the last can end there
+			int at = x0 & ~15;
+			const int end = span->x1, line = y >> gridShift;
+			const float stepZ = g[0].X * 16.0f, stepU = g[1].X * 16.0f, stepV = g[2].X * 16.0f;
+			float here = start[0] + g[0].X * at, u = start[1] + g[1].X * at, v = start[2] + g[2].X * at;
+			const float least = std::max(std::fabs(g[0].Y) * (2 << gridShift), 1e-5f);
+			const int shift = t.UShift - 7, round = 8 << shift;
+			job.Weight = (y - (line << gridShift)) << (8 - gridShift);
+			if (here > least)
+			{
+				z = 1.0f / here;
+				a.U = wrapToInt(u * z); a.V = wrapToInt(v * z);
+			}
+			const int16_t *above = nullptr, *below = nullptr;
+			while (at < end)
+			{
+				const float there = here + stepZ;
+				// Not near the horizon, nor nearer than 1 unit
+				const float far = std::min(here, there), near = std::max(here, there);
+				if (far < near * 0.4f || far < least || near > 0.99f) break;
+				u += stepU; v += stepV;
+				z = 1.0f / there;
+				e.U = wrapToInt(u * z); e.V = wrapToInt(v * z);
+				const int du = (e.U - a.U + round) >> (shift + 4), dv = (e.V - a.V + round) >> (shift + 4);
+				if (std::abs(du) > 1000 || std::abs(dv) > 1000) break;
+				if (!above) { above = corner(line, at >> 4); below = corner(line + 1, at >> 4); }
+				job.Corners[0] = above;
+				job.Corners[1] = below;
+				job.Corners[2] = above = corner(line, (at >> 4) + 1);
+				job.Corners[3] = below = corner(line + 1, (at >> 4) + 1);
+				job.U = (int)((unsigned)(a.U >> shift) << 17) >> 17; job.StepU = (int16_t)du;
+				job.V = (int)((unsigned)(a.V >> shift) << 17) >> 17; job.StepV = (int16_t)dv;
+				job.Z = (int)(here * DepthScale) - 32768 + (Blended ? 2 : 0);
+				job.StepZ = (int16_t)dz;
+				const int from = std::max(x0 - at, 0), to = std::min(end - at, 16);
+				job.Masks[0] = from || to < 8 ? SimdRow::Masks[std::min(from, 7)][std::min(to, 8)] : nullptr;
+				job.Masks[1] = from > 8 || to < 16 ? SimdRow::Masks[std::max(from - 8, 0)][std::max(to - 8, 0)] : nullptr;
+				SimdRow::Draw(job, color + at, zb + at, from >> 3, (to + 7) >> 3, Blended, WithFog);
+				at += 16;
+				here = there;
+				a = e;
+			}
+			if (at >= end) continue;
+			x = std::max(at, x0);
+			left = end - x;
+		}
+		for (int i = 0; i < Attrs; i++) value[i] = start[i] + g[i].X * x;
+		color += x;
+		zb += x;
+		point(value, a);
+		for (;;)
+		{
+			int zi = (int)(std::min(value[0], 1.0f) * ScaleZ), zstep = dz;
+			if (value[0] + g[0].X * 16.0f > 1.0f) zstep = 0; // Nearer than 1 unit
+			if (left <= 4)
+			{
+				// Too short to see the light change
+				d.U = (int)((g[1].X - (value[1] * z) * g[0].X) * z);
+				d.V = (int)((g[2].X - (value[2] * z) * g[0].X) * z);
+				d.R = d.G = d.B = d.FogR = d.FogG = d.FogB = 0;
+				DrawPiece<Blended, WithFog>(color, zb, left, t, a, d, zi, zstep);
+				break;
+			}
+			const float here = value[0];
+			float steps = 16.0f;
+			int shift = 4;
+			// The end can be outside of the surface, but not past the horizon
+			if (left <= 8 || here + g[0].X * 16.0f < here * 0.5f) { steps = 8.0f; shift = 3; }
+			if (here + g[0].X * steps < here * 0.25f) { steps = 4.0f; shift = 2; }
+			for (int i = 0; i < Attrs; i++) value[i] += g[i].X * steps;
+			point(value, e);
+			d.U = (e.U - a.U) >> shift; d.V = (e.V - a.V) >> shift;
+			d.R = (e.R - a.R) >> shift; d.G = (e.G - a.G) >> shift; d.B = (e.B - a.B) >> shift;
+			if (WithFog) { d.FogR = (e.FogR - a.FogR) >> shift; d.FogG = (e.FogG - a.FogG) >> shift; d.FogB = (e.FogB - a.FogB) >> shift; }
+			const int len = std::min(1 << shift, left);
+			DrawPiece<Blended, WithFog>(color, zb, len, t, a, d, zi, zstep);
+			left -= len;
+			if (left <= 0) break;
+			color += len; zb += len;
+			a = e;
+		}
 	}
 }
 
@@ -767,13 +833,15 @@ void SoftRenderDevice::DoSurface(const SurfaceCommand& facet)
 		const PortalSpan *spans = (const PortalSpan*)(&facet + 1), *end = spans + facet.NumSpans;
 		if (facet.Nearest && shade.Mode == Blend::Opaque && t.Format == TextureFormat::P8 && t.Palette && (lm || !fm))
 		{
-			if (fm) for (const PortalSpan* p = spans; p != end; p++) NearestRow<true>(shade, p->y, p->x0, p->x1);
-			else for (const PortalSpan* p = spans; p != end; p++) NearestRow<false>(shade, p->y, p->x0, p->x1);
+			if (fm) DrawSpans<false, 2>(shade, spans, end);
+			else if (lm) DrawSpans<false, 1>(shade, spans, end);
+			else DrawSpans<false, 0>(shade, spans, end);
 		}
 		else if (shade.Mode == Blend::Translucent && t.Format == TextureFormat::P8 && t.Palette && (lm || !fm))
 		{
-			if (fm) for (const PortalSpan* p = spans; p != end; p++) TranslucentRow<true>(shade, p->y, p->x0, p->x1);
-			else for (const PortalSpan* p = spans; p != end; p++) TranslucentRow<false>(shade, p->y, p->x0, p->x1);
+			if (fm) DrawSpans<true, 2>(shade, spans, end);
+			else if (lm) DrawSpans<true, 1>(shade, spans, end);
+			else DrawSpans<true, 0>(shade, spans, end);
 		}
 		else
 		{

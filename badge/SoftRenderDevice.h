@@ -109,6 +109,7 @@ private:
 	template<typename T> T* Reserve(Draw type, size_t extra = 0) { return static_cast<T*>(Queue->Reserve((uint32_t)type, sizeof(T) + extra)); }
 
 	void Run(const DrawQueue::Command& c);
+	void Capture(const DrawQueue::Command& c);
 	void DoSurface(const SurfaceCommand& c);
 	void DoPolygon(const PolygonCommand& c);
 	void DoPortal(const PortalCommand& c);
@@ -118,11 +119,10 @@ private:
 	int Clip(Vert* v, int n, int attrs);
 	void Raster(const Vert* v, int n, Shade& s);
 	bool SetLinear(Linear* g, const vec4& plane) const;
-	template<bool WithFog> void TranslucentRow(const Shade& s, int y, int x0, int x1);
 	void Row(const Shade& s, int y, int x0, int x1);
-	template<bool WithFog> void NearestRow(const Shade& s, int y, int x0, int x1);
-	Sampler PickMip(const Shade& s, float yc, int x0, int x1) const;
-	Sampler GetMip(const TextureInfo& tex, int mip) const;
+	template<bool Blended, int Maps> void DrawSpans(const Shade& s, const PortalSpan* span, const PortalSpan* end);
+	Sampler PickMip(const Shade& s, float yc, int x0, int x1, int* chosen = nullptr) const;
+	Sampler GetMip(const TextureInfo& tex, int mip, int* chosen = nullptr) const;
 	static void SampleLight(const TextureInfo& lm, float u, float v, float* rgba);
 	static Blend GetBlend(uint32_t polyFlags);
 

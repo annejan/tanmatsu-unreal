@@ -13,7 +13,7 @@
 class DrawQueue
 {
 public:
-	struct Command { uint32_t Size; uint32_t Type; }; // The size with this head, a multiple of 8
+	struct alignas(8) Command { uint32_t Size; uint32_t Type; }; // The size with this head, a multiple of 8
 
 	DrawQueue(size_t bytes, std::function<void(const Command&)> run, bool secondCore);
 	~DrawQueue();
