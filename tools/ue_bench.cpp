@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Anne Jan Brouwer
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// What instructions cost on this chip, in cycles: "bench" in run.txt prints it. All data is in the first cache.
+// What instructions cost on this chip, in cycles, with all data in the first cache. Not in the build: to use it, add it to
+// components/unreal/CMakeLists.txt and call ue_bench() at the start of ue_speed_test().
 #include "SimdRow.h"
 #include <algorithm>
 #include <cstdint>

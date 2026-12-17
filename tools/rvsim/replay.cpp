@@ -24,6 +24,7 @@ DrawQueue::Command* DrawQueue::Reserve(uint32_t, size_t) { return nullptr; }
 void DrawQueue::Commit() { }
 void DrawQueue::Finish() { }
 void DrawQueue::FinishTo(uint32_t) { }
+void DrawQueue::Pause() { }
 
 #ifdef __riscv
 extern "C" {
