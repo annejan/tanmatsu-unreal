@@ -6,8 +6,10 @@
 #include "IniFile.h"
 #include "PackageWriter.h"
 #include "Utils/File.h"
+#include "Utils/Logger.h"
 #include "Utils/StrTools.h"
 #include "VM/NativeFunc.h"
+#include <set>
 #include "Packages/ConSys/UConAudioList.h"
 #include "Packages/ConSys/UConCamera.h"
 #include "Packages/ConSys/UConChoice.h"
@@ -352,6 +354,12 @@ Package* PackageManager::GetPackage(const NameString& name)
 	}
 	else
 	{
+#ifdef SURREAL_BADGE
+		// Many callers catch this, and the game then stops later and somewhere else: say once which file is missing
+		static std::set<std::string> reported;
+		if (reported.insert(name.ToString()).second)
+			LogMessage("Missing game file: " + name.ToString());
+#endif
 		Exception::Throw("Could not find package " + name.ToString());
 	}
 
