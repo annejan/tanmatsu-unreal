@@ -105,12 +105,12 @@ bool BadgeFrame(long long tick, long long draw)
 
 int main(int argc, char** argv)
 {
+	if (argc > 4) Prefix = argv[4];
 	BadgeScript::Log = [](const char* line) { fprintf(stderr, "%s\n", line); };
 	if (getenv("BADGE_KEYS")) BadgeInput::Poll = [] { BadgeScript::Run(FrameNo); };
 	if (getenv("BADGE_KEYS") && !BadgeScript::Load(getenv("BADGE_KEYS"), Prefix)) fprintf(stderr, "KEYS: no file\n");
 	if (argc < 4) { fprintf(stderr, "usage: %s <game folder> <map> <frames> [picture prefix]\n", argv[0]); return 2; }
 	Frames = atoi(argv[3]);
-	if (argc > 4) Prefix = argv[4];
 	SoftRenderDevice::SecondCore = getenv("BADGE_SECOND_CORE") != nullptr;
 	try
 	{
