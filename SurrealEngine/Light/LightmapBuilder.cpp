@@ -78,12 +78,18 @@ void LightmapBuilder::AddStaticLights(UModel* model, int lightMap)
 			UActor* light = lightlist[lightindex];
 			if (light->LightType() != LT_None && light->LightBrightness() > 0)
 			{
-				Shadow.Load(model, lightMap, lightindex);
-				Effect.Run(light, width, height, WorldLocations(), base, WorldNormal(), Shadow.Pixels(), illuminationmap.data());
+				GetShine(model, lightMap, light, lightindex);
 				AddLightContribution(light);
 			}
 		}
 	}
+}
+
+const float* LightmapBuilder::GetShine(UModel* model, int lightMap, UActor* light, int lightindex)
+{
+	Shadow.Load(model, lightMap, lightindex);
+	Effect.Run(light, width, height, WorldLocations(), base, WorldNormal(), Shadow.Pixels(), illuminationmap.data());
+	return illuminationmap.data();
 }
 
 void LightmapBuilder::AddDynamicLights(UModel* model, int lightMap, const Array<UActor*>& lights)

@@ -37,8 +37,12 @@ struct LightmapTexture
 		return next;
 	}
 	UnrealMipmap& CurrentMip() { return Change & 1 ? Mip : Other; }
-	size_t Bytes() const { return Mip.Data.size() + Other.Data.size(); }
-	Array<uint32_t> StaticLight; // 10:10:10, only while a dynamic light touches the surface
+	size_t Bytes() const { return Mip.Data.size() + Other.Data.size() + StaticLight.size() * 4 + Shine.size() * 2; }
+	// Kept only when something changes: the light of all that stands still, 10:10:10, and for each light that only
+	// changes its colour (a torch that flickers) how much of it comes to each place, 32767 is 1.0
+	Array<uint32_t> StaticLight;
+	Array<uint16_t> Shine;
+	int StaticLightUpdate = -1;
 #else
 	Array<vec3> StaticLightColors;
 #endif
@@ -231,9 +235,11 @@ private:
 #ifdef SURREAL_BADGE
 	void DropOldLightmaps();
 	Array<UActor*> FogBallsInFront;
-	enum { LightmapBudget = 1024 * 1024 };
+	enum { LightmapBudget = 3 * 1024 * 1024 };
 	size_t LightmapBytes = 0;
 	Array<vec3> TempStaticLight;
+	static bool OnlyColorChanges(UActor* light);
+	void BuildLightmap(LightmapTexture& texture, UModel* model, const Coords& coords, int lightmapIndex, UZoneInfo* zoneActor, UActor** lights, int staticLightUpdate);
 #endif
 
 	LightmapBuilder Builder;
@@ -249,4 +255,7 @@ private:
 
 	Array<UActor*> TempDynLightList;
 	LightActorTree LightTree;
+#ifdef SURREAL_BADGE
+	LightActorTree MovingLightTree; // The lights that are not baked into the map
+#endif
 };

@@ -1,6 +1,9 @@
 #pragma once
 
 #include "UFractalTexture.h"
+#ifdef SURREAL_BADGE
+#include "../../../../../badge/Aligned.h"
+#endif
 
 enum class ADropType : uint8_t
 {
@@ -39,10 +42,8 @@ struct WaterPixel
 {
 	float Pressure = 0.0f;
 	float Velocity = 0.0f;
-#ifndef SURREAL_BADGE
 	float XGradient = 0.0f;
 	float YGradient = 0.0f;
-#endif
 };
 
 class UWaterTexture : public UFractalTexture
@@ -75,9 +76,9 @@ protected:
 	void UpdateWater();
 
 #ifdef SURREAL_BADGE
-	Array<WaterPixel> WaterDepth[1]; // Updated in place; gradients come from the pressure
+	AlignedVector<int16_t> Pressure, Velocity; // See badge/SimdWater.h
 #else
 	Array<WaterPixel> WaterDepth[2];
-#endif
 	int CurrentWaterDepth = 0;
+#endif
 };

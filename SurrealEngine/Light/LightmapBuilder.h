@@ -28,13 +28,16 @@ public:
 
 	static vec3 GetLightColor(UActor* light);
 
+	// How much of a baked light comes to each place; then AddLightContribution can add it in its colour
+	const float* GetShine(UModel* model, int lightMap, UActor* light, int lightindex);
+	void AddLightContribution(UActor* light);
+
 private:
 	const vec3* WorldLocations() const { return points.data(); }
 	const vec3& WorldNormal() const { return normal; }
 
 	void CalcWorldLocations(Coords MapCoords, const LightMapIndex& lmindex);
 
-	void AddLightContribution(UActor* light);
 
 	int width = 0;
 	int height = 0;

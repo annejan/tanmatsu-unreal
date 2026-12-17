@@ -79,6 +79,9 @@ void LightSystem::BeginFrame()
 #endif
 
 	LightTree.Lights.clear();
+#ifdef SURREAL_BADGE
+	MovingLightTree.Lights.clear();
+#endif
 	for (UActor* actor : engine->Level->Actors)
 	{
 		if (!actor)
@@ -146,8 +149,15 @@ void LightSystem::BeginFrame()
 			actor->Light.LastUpdate = FrameCounter;
 
 		LightTree.Lights.push_back(actor);
+#ifdef SURREAL_BADGE
+		if (!actor->bStatic() && !actor->bNoDelete())
+			MovingLightTree.Lights.push_back(actor);
+#endif
 	}
 	LightTree.CreateTLAS();
+#ifdef SURREAL_BADGE
+	MovingLightTree.CreateTLAS();
+#endif
 }
 
 void LightSystem::UpdateLightList(UActor* actor)

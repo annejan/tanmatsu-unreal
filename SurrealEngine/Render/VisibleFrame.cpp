@@ -171,6 +171,16 @@ void VisibleFrame::ProcessNodeSurface(BspNode* node, bool front)
 	UModel* model = engine->Level->Model;
 	const BspSurface& surface = model->Surfaces[node->Surf];
 
+#ifdef SURREAL_BADGE
+	// Nobody sees the back of a surface with one side: the world behind it is solid
+	if (dot(ViewLocation, vec4(node->PlaneX, node->PlaneY, node->PlaneZ, -node->PlaneW)) < 0.0f)
+	{
+		const uint32_t flags = surface.PolyFlags | (surface.Material ? surface.Material->PolyFlags() : 0);
+		if (!(flags & (PF_TwoSided | PF_Portal | PF_Mirrored | PF_FakeBackdrop)))
+			return;
+	}
+#endif
+
 	int numverts = node->NumVertices;
 	vec3* points = engine->render->GetTempVertexBuffer(numverts);
 	BspVert* v = &model->Vertices[node->VertPool];

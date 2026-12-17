@@ -2,8 +2,8 @@
 #include "RenderDevice/RenderDevice.h"
 #include "MaskClipper.h"
 #include "DrawQueue.h"
+#include "Aligned.h"
 #include <memory>
-#include <new>
 #include <vector>
 
 // Software renderer for the badge: RGB565, 16-bit depth, no GPU. The calls of the engine are copied into a queue
@@ -65,15 +65,6 @@ private:
 		int UMask = 0, VMask = 0, UShift = 0;
 		int W = 0, H = 0;
 		bool Rgba = false;
-	};
-
-	// The vector instructions need places that are a multiple of 16; the badge's heap gives multiples of 4
-	template<typename T> struct Aligned
-	{
-		using value_type = T;
-		T* allocate(size_t n) { return (T*)::operator new(n * sizeof(T), std::align_val_t(64)); }
-		void deallocate(T* p, size_t) { ::operator delete(p, std::align_val_t(64)); }
-		bool operator==(const Aligned&) const { return true; }
 	};
 
 	// What is linear on the screen: 1/z, and each attribute over z
@@ -150,7 +141,7 @@ private:
 	std::vector<uint16_t> Buffer; // Without Present
 	uint16_t* Color = nullptr;
 	struct { uint16_t* Picture = nullptr; Counts Count; } Complete;
-	std::vector<uint16_t, Aligned<uint16_t>> Depth;
+	AlignedVector<uint16_t> Depth;
 	std::vector<uint8_t> Stencil;
 	uint8_t StencilRef = 0;
 	uint32_t Read[3] = {}; // The counts of MipCache at the end of the last picture

@@ -565,6 +565,9 @@ public:
 		uint8_t Saturation = 0;
 		uint8_t Brightness = 0;
 		int LastUpdate = -1;
+#ifdef SURREAL_BADGE
+		int LastMoved = -1; // Or another change than of the colour
+#endif
 		int LastCheck = -1;
 		int LightmapCheckCounter = -1;
 		bool FlickerRandom = false;
