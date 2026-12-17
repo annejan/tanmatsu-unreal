@@ -102,7 +102,7 @@ bool BadgeFrame(long long tick, long long draw)
 	}
 	ue_frames = ue_frames + 1;
 	tpk_crashlog_progress();
-	vTaskDelay(1); // The idle task of this core
+	if (ue_frames % 16 == 0) vTaskDelay(1); // The idle task of this core
 	return ue_frames < TurnFrames * Stops && esp_timer_get_time() < EndUs;
 }
 
