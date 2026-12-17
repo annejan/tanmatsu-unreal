@@ -3,5 +3,5 @@
 	url = https://github.com/annejan/tanmatsu-port-kit
 [submodule "SurrealEngine"]
 	path = SurrealEngine
-	url = https://github.com/annejan/tanmatsu-unreal
+	url = ../tanmatsu-unreal.git
 	branch = surrealengine
