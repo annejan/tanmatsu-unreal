@@ -43,7 +43,7 @@ The app repository waits until the game is fully playable (the human, 2026-12-17
   writes "Missing game file: <name>" to the log.
 - Version 28, badge: the human played about 35 seconds of Vortex2 ("plays well"), 21 to 28 frames a second, no script
   errors, 8.65 MB of PSRAM free, 13 KB of internal memory free at the end. Left with no error.
-- Version 29: saving and loading (PC: save, load, save over the same slot, load: same place, same picture; a save of
+- Version 29 (`PSRAM_CODE_KB=1392`: 1376 is too small now): saving and loading (PC: save, load, save over the same slot, load: same place, same picture; a save of
   Vortex2 is 2.6 MB). Not on the badge yet. Each load or level change keeps the old level in memory, 3.7 MB: upstream
   has `GC::Collect()` in UnloadMap switched off. That comes next.
 - To do: saving (light maps and other data that this build drops are missing for the save file), settings kept after
