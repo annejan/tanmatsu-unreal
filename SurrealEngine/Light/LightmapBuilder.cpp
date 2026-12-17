@@ -220,7 +220,7 @@ vec3 LightmapBuilder::GetLightColor(UActor* light)
 		UPalette* palette = light->Skin()->Palette();
 		if (palette->Colors.empty())
 			return vec3(0.0f);
-		uint32_t color = palette->Colors[(int)(t * palette->Colors.size())];
+		uint32_t color = palette->Colors[std::min((size_t)(t * palette->Colors.size()), (size_t)palette->Colors.size() - 1)];
 		return vec3(
 			((color >> 16) & 0xff) * (1.0f / 255.0f),
 			((color >> 8) & 0xff) * (1.0f / 255.0f),
@@ -237,7 +237,7 @@ vec3 LightmapBuilder::GetLightColor(UActor* light)
 		UPalette* palette = light->Skin()->Palette();
 		if (palette->Colors.empty())
 			return vec3(0.0f);
-		uint32_t color = palette->Colors[(int)(t * palette->Colors.size())];
+		uint32_t color = palette->Colors[std::min((size_t)(t * palette->Colors.size()), (size_t)palette->Colors.size() - 1)];
 		return vec3(
 			((color >> 16) & 0xff) * (1.0f / 255.0f),
 			((color >> 8) & 0xff) * (1.0f / 255.0f),

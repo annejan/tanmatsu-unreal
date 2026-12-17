@@ -16,7 +16,7 @@ string(REGEX MATCHALL "SurrealEngine/[A-Za-z0-9_/]+\\.cpp" SOURCES "${LIST_TEXT}
 list(FILTER SOURCES EXCLUDE REGEX "/(RenderDevice|Audio|Video|UI|Editor|Commandlet|Compiler)/|GameWindow|LauncherSettings|App\\.cpp|/Main[A-Z]|CrashReporter")
 list(TRANSFORM SOURCES PREPEND ${ROOT}/)
 
-add_executable(badge-unreal Main.cpp Capture.cpp SimdRow.cpp SimdWater.cpp Platform.cpp SoftRenderDevice.cpp MaskClipper.cpp DrawQueue.cpp MipCache.cpp ${SOURCES}
+add_executable(badge-unreal Main.cpp Capture.cpp SimdRow.cpp SimdWater.cpp Platform.cpp Script.cpp SoftRenderDevice.cpp MaskClipper.cpp DrawQueue.cpp MipCache.cpp ${SOURCES}
 	${ROOT}/Thirdparty/MurmurHash3/MurmurHash3.cpp ${ROOT}/Thirdparty/miniz/miniz.c
 	${ROOT}/Thirdparty/kissfft/kiss_fft.c ${ROOT}/Thirdparty/kissfft/kiss_fftr.c)
 target_include_directories(badge-unreal PRIVATE shim . ${ROOT}/SurrealEngine ${ROOT}/Thirdparty ${ROOT}/Thirdparty/miniz)

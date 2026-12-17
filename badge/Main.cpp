@@ -8,6 +8,7 @@
 #include "BadgeStats.h"
 #include "MipCache.h"
 #include "Input.h"
+#include "Script.h"
 #include "SoftRenderDevice.h"
 #include "Utils/CommandLine.h"
 #include "Packages/Engine/Resources/Level/ULevel.h"
@@ -15,6 +16,8 @@
 #include "Packages/Engine/Actors/Info/ULevelInfo.h"
 #include "Packages/Engine/Actors/Inventory/UWeapon.h"
 #include "Packages/Engine/Actors/Pawn/UPlayerPawn.h"
+#include "Packages/Engine/Actors/Brush/UMover.h"
+#include "VM/ScriptCall.h"
 #include "Packages/Engine/UViewport.h"
 #include "Packages/Core/UClass.h"
 #include <algorithm>
@@ -80,6 +83,7 @@ bool BadgeFrame(long long tick, long long draw)
 	sum.Loads += dev->Last.Loads; sum.BytesRead += dev->Last.BytesRead;
 	static long long worst; worst = std::max(worst, tick + draw);
 	usleep(getenv("BADGE_TOUR") ? 1000 : 20000);
+	BadgeScript::AfterFrame();
 	if (++FrameNo % 30 == 0)
 	{
 		fprintf(stderr, "FRAME %d tick %.2f M draw %.2f M | per frame: surfaces %ld mesh %ld tiles %ld pixels %ld\n", FrameNo, t / 30e6, d / 30e6,
@@ -91,9 +95,7 @@ bool BadgeFrame(long long tick, long long draw)
 		BadgeHeap("frame");
 		if (getenv("BADGE_KEYS") && engine->viewport && engine->viewport->Actor())
 		{
-			UPlayerPawn* p = engine->viewport->Actor();
-			fprintf(stderr, "PLAYER %s map %s at %.0f %.0f %.0f yaw %d health %d weapon %s menu %d\n", p->Class->Name.ToString().c_str(), engine->LevelInfo->URL.Map.c_str(),
-				p->Location().x, p->Location().y, p->Location().z, p->Rotation().Yaw, p->Health(), p->Weapon() ? p->Weapon()->Class->Name.ToString().c_str() : "-", (int)p->bShowMenu());
+			BadgeScript::ShowPlayer();
 		}
 		if (!Prefix.empty()) dev->SavePPM((Prefix + std::to_string(FrameNo) + ".ppm").c_str());
 	}
@@ -101,46 +103,11 @@ bool BadgeFrame(long long tick, long long draw)
 	return FrameNo < Frames;
 }
 
-// BADGE_KEYS=<file>: what a player does, one thing on each line, in order: <frame> down|up|tap <key>, <frame> mouse <dx> <dy>,
-// <frame> type <text>. A tap holds the key for 2 frames. Needs BADGE_FRAME_TIME to be the same each time.
-static void PollScript()
-{
-	struct Step { int Frame; std::string What, Key; int X, Y; };
-	static std::vector<Step> steps;
-	static bool read;
-	if (!read)
-	{
-		read = true;
-		if (FILE* f = fopen(getenv("BADGE_KEYS"), "r"))
-		{
-			char line[200], what[16], key[64], more[64];
-			int frame;
-			while (fgets(line, sizeof(line), f))
-			{
-				more[0] = 0;
-				if (sscanf(line, "%d %15s %63s %63s", &frame, what, key, more) < 3) continue;
-				if (!strcmp(what, "tap")) { steps.push_back({ frame, "down", key, 0, 0 }); steps.push_back({ frame + 2, "up", key, 0, 0 }); }
-				else steps.push_back({ frame, what, key, atoi(key), atoi(more) });
-			}
-			fclose(f);
-		}
-		std::stable_sort(steps.begin(), steps.end(), [](const Step& a, const Step& b) { return a.Frame < b.Frame; });
-	}
-	static size_t next;
-	for (; next < steps.size() && steps[next].Frame <= FrameNo; next++)
-	{
-		const Step& s = steps[next];
-		const int key = BadgeInput::KeyByName(s.Key.c_str());
-		if (s.What == "mouse") BadgeInput::Mouse(s.X, s.Y);
-		else if (s.What == "type") for (char c : s.Key) BadgeInput::Type(c);
-		else if (key < 0) fprintf(stderr, "KEYS: no key %s\n", s.Key.c_str());
-		else BadgeInput::Key(key, s.What == "down");
-	}
-}
-
 int main(int argc, char** argv)
 {
-	if (getenv("BADGE_KEYS")) BadgeInput::Poll = PollScript;
+	BadgeScript::Log = [](const char* line) { fprintf(stderr, "%s\n", line); };
+	if (getenv("BADGE_KEYS")) BadgeInput::Poll = [] { BadgeScript::Run(FrameNo); };
+	if (getenv("BADGE_KEYS") && !BadgeScript::Load(getenv("BADGE_KEYS"), Prefix)) fprintf(stderr, "KEYS: no file\n");
 	if (argc < 4) { fprintf(stderr, "usage: %s <game folder> <map> <frames> [picture prefix]\n", argv[0]); return 2; }
 	Frames = atoi(argv[3]);
 	if (argc > 4) Prefix = argv[4];

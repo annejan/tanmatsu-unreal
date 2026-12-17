@@ -334,6 +334,26 @@ void File::delete_always(const std::string& filename)
 		throw std::runtime_error("Could not delete " + filename);
 }
 
+#ifdef SURREAL_BADGE
+DirectoryEntries::DirectoryEntries(const fs::path& folder)
+{
+	DIR* dir = ::opendir(folder.c_str());
+	if (!dir)
+		Exception::Throw("Could not list " + folder.string());
+	while (dirent* e = ::readdir(dir))
+	{
+		std::string name = e->d_name;
+		if (name == "." || name == "..")
+			continue;
+		fs::path path = folder / name;
+		struct stat s = {};
+		bool isDirectory = e->d_type == DT_UNKNOWN || e->d_type == DT_LNK ? ::stat(path.c_str(), &s) == 0 && S_ISDIR(s.st_mode) : e->d_type == DT_DIR;
+		Entries.push_back({ std::move(path), isDirectory });
+	}
+	::closedir(dir);
+}
+#endif
+
 void File::rename(const std::string& sourceName, const std::string& destinationName)
 {
 	std::filesystem::rename(sourceName, destinationName);

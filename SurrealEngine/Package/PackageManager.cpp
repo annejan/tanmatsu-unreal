@@ -450,7 +450,7 @@ void PackageManager::ScanForMaps()
 {
 	for (auto& mapFolderPath : mapFolders)
 	{
-		for (const auto& dir_entry: fs::directory_iterator{mapFolderPath})
+		for (const auto& dir_entry: DirectoryEntries{mapFolderPath})
 			if (dir_entry.is_regular_file())
 				maps.push_back(dir_entry.path().filename().string());
 	}
@@ -470,7 +470,7 @@ void PackageManager::ScanFolder(const std::string& packagedir, const std::string
 		else
 			langSearchExt = fs::path("." + languageExtension + "_" + searchExt.string());
 
-		for (const auto& dir_entry: fs::directory_iterator{packageDirPath})
+		for (const auto& dir_entry: DirectoryEntries{packageDirPath})
 		{
 			// Do not add the package again if it exists
 			// This is useful for example when you have HD textures installed in a different folder
@@ -555,7 +555,7 @@ void PackageManager::ScanPaths()
 
 	if (IsKlingonHonorGuard())
 	{
-		for (const auto& dir_entry: fs::directory_iterator{gameSystemFolderPath})
+		for (const auto& dir_entry: DirectoryEntries{gameSystemFolderPath})
 		{
 			if (dir_entry.is_regular_file() && NameString(dir_entry.path().extension().string()) == ".avi")
 			{
@@ -568,7 +568,7 @@ void PackageManager::ScanPaths()
 
 void PackageManager::ScanSaveInfos()
 {
-	for (const auto& entry : fs::directory_iterator{gameSaveFolderPath})
+	for (const auto& entry : DirectoryEntries{gameSaveFolderPath})
 	{
 		if (!entry.is_directory())
 			continue;
@@ -907,7 +907,7 @@ void PackageManager::LoadIntFiles()
 
 void PackageManager::LoadLocalizationFilesFromFolder(const fs::path& baseDir, const std::string& localeExt)
 {
-	for (const auto& dir_entry: fs::directory_iterator{baseDir})
+	for (const auto& dir_entry: DirectoryEntries{baseDir})
 	{
 		try
 		{

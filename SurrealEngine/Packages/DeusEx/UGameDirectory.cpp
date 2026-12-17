@@ -1,6 +1,7 @@
 
 #include "Precomp.h"
 #include "UGameDirectory.h"
+#include "Utils/File.h"
 #include "Utils/Logger.h"
 #include "Engine.h"
 #include "Package/PackageManager.h"
@@ -116,7 +117,7 @@ void UDXGameDirectory::PurgeAllSaveInfo()
 		return;
 
 	if (fs::exists(currentDirectory) && fs::is_directory(currentDirectory))
-		for (auto& p : fs::directory_iterator(currentDirectory))
+		for (auto& p : DirectoryEntries(currentDirectory))
 			// We're not using remove_all() as we don't want to remove the Save folder itself
 			fs::remove(p.path());
 }
@@ -138,7 +139,7 @@ int UDXGameDirectory::GetSaveDirectorySize(int saveIndex)
 
 	int size = 0;
 
-	for (auto& p : fs::directory_iterator(currentDirectory / GetSaveIndexFolderName(saveIndex)))
+	for (auto& p : DirectoryEntries(currentDirectory / GetSaveIndexFolderName(saveIndex)))
 		size += (int)p.file_size();
 
 	return size;
@@ -154,7 +155,7 @@ std::string UDXGameDirectory::GetSaveIndexFolderName(int saveIndex)
 void UDXGameDirectory::PopulateDirectoryList()
 {
 	directoryList.clear();
-	for (auto& p : fs::directory_iterator(currentDirectory))
+	for (auto& p : DirectoryEntries(currentDirectory))
 		if (p.is_regular_file())
 			directoryList.push_back(p.path().filename().string());
 }

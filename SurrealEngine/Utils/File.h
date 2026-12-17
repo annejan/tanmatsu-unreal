@@ -59,6 +59,31 @@ public:
 	virtual uint64_t tell() = 0;
 };
 
+#ifdef SURREAL_BADGE
+// For the badge's C++ library, where the counts of shared_ptr differ from ours (_GLIBCXX_HAVE_ATOMIC_LOCK_POLICY): the
+// iterators of std::filesystem hold one that the library made
+class DirectoryEntries
+{
+public:
+	struct Entry
+	{
+		fs::path Path;
+		bool IsDirectory;
+		const fs::path& path() const { return Path; }
+		bool is_directory() const { return IsDirectory; }
+		bool is_regular_file() const { return !IsDirectory; }
+		uintmax_t file_size() const { return fs::file_size(Path); }
+	};
+	DirectoryEntries(const fs::path& folder);
+	const Entry* begin() const { return Entries.data(); }
+	const Entry* end() const { return Entries.data() + Entries.size(); }
+private:
+	std::vector<Entry> Entries;
+};
+#else
+using DirectoryEntries = fs::directory_iterator;
+#endif
+
 class Directory
 {
 public:
