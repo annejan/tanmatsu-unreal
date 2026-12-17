@@ -2,6 +2,7 @@
 #include "Precomp.h"
 #include "PackageStream.h"
 #include "Package.h"
+#include "PackageManager.h"
 #include "PackageWriter.h"
 #include "Packages/Core/UObject.h"
 #include "Utils/File.h"
@@ -162,6 +163,32 @@ void PackageStreamWriter::WriteBytes(const void* d, uint32_t s)
 		propertyPos += s;
 	}
 }
+
+#ifdef SURREAL_BADGE
+void PackageStreamWriter::AfterSave(std::function<void()> f)
+{
+	package->AfterSave.push_back(std::move(f));
+}
+
+void PackageStreamWriter::WriteFromPackage(Package* source, uint32_t& fileOffset, uint32_t size)
+{
+	if (size == 0)
+		return;
+	auto in = source->GetPackageManager()->GetStream(source);
+	in->Seek(fileOffset);
+	if (source == package->Source)
+		package->Moved.push_back({ &fileOffset, Tell() });
+	Array<uint8_t> buffer;
+	buffer.resize(std::min<uint32_t>(size, 4096));
+	while (size > 0)
+	{
+		uint32_t n = std::min<uint32_t>(size, (uint32_t)buffer.size());
+		in->ReadBytes(buffer.data(), n);
+		WriteBytes(buffer.data(), n);
+		size -= n;
+	}
+}
+#endif
 
 void PackageStreamWriter::WriteInt8(int8_t v)
 {

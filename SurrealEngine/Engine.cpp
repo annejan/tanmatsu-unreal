@@ -64,6 +64,7 @@
 #include <set>
 #ifdef SURREAL_BADGE
 #include "BadgeStats.h"
+#include "MipCache.h"
 #endif
 
 Engine* engine = nullptr;
@@ -278,7 +279,22 @@ void Engine::Run()
 		// Save the game if there is a request for it
 		if (SaveGameInfo.SaveGameSlot != DONT_SAVE_GAME)
 		{
+#ifdef SURREAL_BADGE
+			render->Device->Flush(false);
+			try
+			{
+				SaveGameToSlot(SaveGameInfo.SaveGameSlot, SaveGameInfo.SaveGameDescription);
+				packages->SaveAllIniFiles(); // The names of the saved games
+				LogMessage("Saved game " + std::to_string(SaveGameInfo.SaveGameSlot));
+			}
+			catch (const std::exception& e) // A full card must not end the game
+			{
+				LogMessage("Saving error: " + std::string(e.what()));
+			}
+			lastTime = 0; // The game stood still
+#else
 			SaveGameToSlot(SaveGameInfo.SaveGameSlot, SaveGameInfo.SaveGameDescription);
+#endif
 
 			SaveGameInfo.SaveGameSlot = DONT_SAVE_GAME;
 			SaveGameInfo.SaveGameDescription.clear();
@@ -363,7 +379,10 @@ void Engine::Run()
 	LogMessage("Shutting down...");
 	window->UnlockCursor();
 
-#ifndef SURREAL_BADGE // The speed test leaves the settings on the card as they are
+#ifdef SURREAL_BADGE // The speed test leaves the settings on the card as they are
+	if (BadgeKeepSettings())
+#endif
+	{
 	LogMessage("Saving configurations...");
 	if (packages->MissingSESystemIni())
 	{
@@ -374,7 +393,7 @@ void Engine::Run()
 	}
 	packages->SetIniValue("System", "Engine.SurrealWindowSystem", "WindowSystem", windowingSystemName);
 	packages->SaveAllIniFiles();
-#endif
+	}
 
 	LogMessage("Closing window...");
 	CloseWindow();
@@ -710,6 +729,10 @@ void Engine::LoadEntryMap()
 
 void Engine::UnloadMap()
 {
+#ifdef SURREAL_BADGE
+	render->Device->Flush(false);
+	MipCache::CloseFiles();
+#endif
 	if (LevelPackage && LevelPackage != EntryLevelPackage)
 		packages->UnloadPackage(LevelPackage);
 
@@ -970,7 +993,12 @@ void Engine::SaveGameToSlot(int32_t slotNum, const std::string& saveDescription)
 
 		// The save package is later reloaded by its slot filename ("SaveN"), not by the original
 		// map name, so record the real map name here for LoadFromSaveFile() to recover.
+#ifdef SURREAL_BADGE
+		// In a loaded game the package is the one of the save
+		packages->SetIniValue("user", "SaveGame", "MapName" + std::to_string(slotNum), LevelInfo->URL.Map);
+#else
 		packages->SetIniValue("user", "SaveGame", "MapName" + std::to_string(slotNum), Level->package->GetPackageName().ToString());
+#endif
 	}
 }
 

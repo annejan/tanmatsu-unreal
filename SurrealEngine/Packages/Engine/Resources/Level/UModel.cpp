@@ -359,6 +359,21 @@ void UModel::Save(PackageStreamWriter* stream)
 
 	if (stream->GetVersion() <= 61)
 	{
+#ifdef SURREAL_BADGE
+		// The objects of the old format write the data, and gave it to this one when they were loaded. The arrays move,
+		// what they hold stays where it is.
+		auto swap = [this]
+		{
+			std::swap(Vectors, OldFormat.Vectors->Vectors);
+			std::swap(Points, OldFormat.Points->Vectors);
+			std::swap(Nodes, OldFormat.Nodes->Nodes);
+			std::swap(Zones, OldFormat.Nodes->Zones);
+			std::swap(Surfaces, OldFormat.Surfaces->Surfaces);
+			std::swap(Vertices, OldFormat.Verts->Vertices);
+		};
+		swap();
+		stream->AfterSave(swap);
+#endif
 		stream->WriteObject(OldFormat.Vectors);
 		stream->WriteObject(OldFormat.Points);
 		stream->WriteObject(OldFormat.Nodes);
@@ -457,7 +472,9 @@ void UModel::Save(PackageStreamWriter* stream)
 	}
 
 #ifdef SURREAL_BADGE
-	Exception::Throw("The badge build does not write light maps");
+	stream->WriteIndex((int)LightBitsSize);
+	for (UnrealMipmap& page : LightBitPages)
+		stream->WriteFromPackage(page.Source, page.FileOffset, page.FileSize);
 #else
 	stream->WriteIndex((int)LightBits.size());
 	stream->WriteBytes(LightBits.data(), (uint32_t)LightBits.size());

@@ -38,6 +38,11 @@ private:
 	std::map<NameString, int> NameHash;
 	std::map<UObject*, int> ObjRefHash;
 	std::map<NameString, int> PackageReferences;
+#ifdef SURREAL_BADGE
+	struct MovedData { uint32_t* FileOffset; uint32_t NewOffset; };
+	std::vector<MovedData> Moved; // See WriteFromPackage
+	std::vector<std::function<void()>> AfterSave;
+#endif
 
 	friend class PackageStreamWriter;
 };

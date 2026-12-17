@@ -7,6 +7,9 @@
 #include "Packages/Core/UObject.h"
 #include "Packages/Core/UClass.h"
 #include "Utils/File.h"
+#ifdef SURREAL_BADGE
+#include "MipCache.h"
+#endif
 
 PackageWriter::PackageWriter(Package* package) : Source(package)
 {
@@ -21,6 +24,14 @@ void PackageWriter::Save(UObject* packageObject, std::string filename)
 		filename = Source->GetPackageFilePath();
 
 	const std::string tempFilename = fs::path(filename).replace_extension(".tmp").string();
+
+#ifdef SURREAL_BADGE
+	struct CallAfterSave
+	{
+		std::vector<std::function<void()>>& List;
+		~CallAfterSave() { for (auto& f : List) f(); }
+	} callAfterSave{ AfterSave };
+#endif
 
 	try
 	{
@@ -38,6 +49,10 @@ void PackageWriter::Save(UObject* packageObject, std::string filename)
 
 		// Close all package file handles
 		Source->GetPackageManager()->CloseStreams();
+#ifdef SURREAL_BADGE
+		MipCache::CloseFiles();
+		File::try_delete(filename + ".old"); // FAT does not rename over a file
+#endif
 
 		try
 		{
@@ -52,6 +67,10 @@ void PackageWriter::Save(UObject* packageObject, std::string filename)
 
 		if (filename == Source->GetPackageFilePath()) // To do: should we search all open packages?
 		{
+#ifdef SURREAL_BADGE
+			for (const MovedData& data : Moved)
+				*data.FileOffset = data.NewOffset;
+#endif
 			Source->NameTable = std::move(NameTable);
 #ifndef SURREAL_BADGE
 			Source->NameHash = std::move(NameHash);

@@ -38,8 +38,13 @@ void USound::Save(PackageStreamWriter* stream)
 	stream->WriteName(Format);
 	if (stream->GetVersion() >= 63)
 		stream->BeginSkipOffset();
+#ifdef SURREAL_BADGE
+	stream->WriteIndex((int)FileSize);
+	stream->WriteFromPackage(Source, FileOffset, FileSize);
+#else
 	stream->WriteIndex((int)Data.size());
 	stream->WriteBytes(Data.data(), (uint32_t)Data.size());
+#endif
 	if (stream->GetVersion() >= 63)
 		stream->EndSkipOffset();
 }

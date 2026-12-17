@@ -1,5 +1,7 @@
 #pragma once
 
+#include <functional>
+
 class File;
 class Package;
 class PackageWriter;
@@ -60,6 +62,12 @@ public:
 	void WriteUnicodeZ(const std::wstring& v);
 	void WriteName(NameString name);
 	void WriteObject(UObject* obj);
+
+#ifdef SURREAL_BADGE
+	// Data that stayed in its package file. fileOffset follows when the save replaces that file.
+	void WriteFromPackage(Package* source, uint32_t& fileOffset, uint32_t size);
+	void AfterSave(std::function<void()> f); // Called when all objects are written, or when that fails
+#endif
 
 	void BeginSkipOffset();
 	void EndSkipOffset();

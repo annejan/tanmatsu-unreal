@@ -44,6 +44,8 @@ long long BadgeInstructions()
 	return v;
 }
 
+bool BadgeKeepSettings() { return getenv("BADGE_KEEP_SETTINGS") != nullptr; }
+
 void BadgeHeap(const char* where)
 {
 	auto m = mallinfo2();

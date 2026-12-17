@@ -256,6 +256,10 @@ void UMesh::Save(PackageStreamWriter* stream)
 	}
 	else
 	{
+#ifdef SURREAL_BADGE
+		if (Verts.Block.FileSize)
+			stream->WriteFromPackage(Verts.Block.Source, Verts.Block.FileOffset, Verts.Block.FileSize);
+#else
 		for (size_t i = 0; i < Verts.size(); i++)
 		{
 			vec3 v = Verts[i];
@@ -265,6 +269,7 @@ void UMesh::Save(PackageStreamWriter* stream)
 			int32_t packedvertex = (x & 0x7ff) | ((y & 0x7ff) << 11) | ((z & 0x3ff) << 22);
 			stream->WriteInt32(packedvertex);
 		}
+#endif
 	}
 
 	if (stream->GetVersion() > 61)

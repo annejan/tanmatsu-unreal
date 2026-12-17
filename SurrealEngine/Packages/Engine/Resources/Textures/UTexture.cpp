@@ -86,6 +86,28 @@ void UTexture::Save(PackageStreamWriter* stream)
 {
 	UBitmap::Save(stream);
 
+#ifdef SURREAL_BADGE
+	// There is one copy, and its pixels can be in the package file
+	if (HasProperty("bHasComp") && GetBool("bHasComp"))
+		stream->WriteUInt8(0); // The compressed ones are in use
+	stream->WriteUInt8((uint8_t)UsedMipmaps.size());
+	for (UnrealMipmap& mipmap : UsedMipmaps)
+	{
+		if (stream->GetVersion() >= 63)
+			stream->BeginSkipOffset();
+		stream->WriteIndex(mipmap.FileSize ? (int)mipmap.FileSize : (int)mipmap.Data.size());
+		if (mipmap.FileSize)
+			stream->WriteFromPackage(mipmap.Source, mipmap.FileOffset, mipmap.FileSize);
+		else
+			stream->WriteBytes(mipmap.Data.data(), (int)mipmap.Data.size());
+		if (stream->GetVersion() >= 63)
+			stream->EndSkipOffset();
+		stream->WriteUInt32(mipmap.Width);
+		stream->WriteUInt32(mipmap.Height);
+		stream->WriteUInt8(mipmap.UBits);
+		stream->WriteUInt8(mipmap.VBits);
+	}
+#else
 	stream->WriteUInt8((uint8_t)UncompressedMipmaps.size());
 	for (const UnrealMipmap& mipmap : UncompressedMipmaps)
 	{
@@ -118,6 +140,7 @@ void UTexture::Save(PackageStreamWriter* stream)
 			stream->WriteUInt8(mipmap.VBits);
 		}
 	}
+#endif
 }
 
 void UTexture::Update(float elapsed)

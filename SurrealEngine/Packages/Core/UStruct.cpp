@@ -49,6 +49,12 @@ void UStruct::Load(ObjectStream* stream)
 
 #ifdef SURREAL_BADGE
 	Bytecode.shrink_to_fit();
+	if (stream->GetPackage() == engine->LevelPackage) // Saving writes the level's own classes. Not those of the game: 1 MB
+	{
+		BytecodeRaw.resize(rawEnd - rawStart);
+		stream->Seek(rawStart);
+		stream->ReadBytes(BytecodeRaw.data(), (uint32_t)BytecodeRaw.size());
+	}
 	CodePackage = stream->GetPackage();
 	Code.Owner = this;
 #else

@@ -21,10 +21,17 @@ static std::mutex Mutex; // Both cores ask for pixels
 void MipCache::NextFrame() { Frame.fetch_add(1, std::memory_order_relaxed); }
 
 // Files of its own: the engine reads from those of the package manager at the same time
+struct OpenFile { Package* Pkg; std::unique_ptr<PackageStream> Stream; };
+static std::vector<OpenFile> files; // The last one used is the last one here
+
+void MipCache::CloseFiles()
+{
+	std::lock_guard<std::mutex> lock(Mutex);
+	files.clear();
+}
+
 static PackageStream* Open(Package* package)
 {
-	struct OpenFile { Package* Pkg; std::unique_ptr<PackageStream> Stream; };
-	static std::vector<OpenFile> files; // The last one used is the last one here
 	for (size_t i = files.size(); i-- > 0;)
 		if (files[i].Pkg == package)
 		{

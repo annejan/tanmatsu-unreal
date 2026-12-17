@@ -159,7 +159,20 @@ public:
 	{
 		if (handle)
 			fclose(handle);
+#ifdef SURREAL_BADGE
+		AlignedFree(buffer);
+#endif
 	}
+
+#ifdef SURREAL_BADGE
+	// The C library's own buffer is small, and the card is fast only in pieces of many sectors
+	void Buffer()
+	{
+		buffer = (char*)AlignedAlloc(128, 32 * 1024);
+		if (buffer) setvbuf(handle, buffer, _IOFBF, 32 * 1024);
+	}
+	char* buffer = nullptr;
+#endif
 
 	int64_t size() override
 	{
@@ -217,7 +230,11 @@ std::shared_ptr<File> File::create_always(const std::string &filename)
 	if (handle == nullptr)
 		Exception::Throw("Could not create " + filename);
 
-	return std::make_shared<FileImpl>(handle);
+	auto file = std::make_shared<FileImpl>(handle);
+#ifdef SURREAL_BADGE
+	file->Buffer();
+#endif
+	return file;
 }
 
 #ifdef SURREAL_BADGE
