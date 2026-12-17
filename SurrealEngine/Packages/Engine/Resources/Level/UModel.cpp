@@ -29,19 +29,20 @@ void UModel::Load(ObjectStream* stream)
 		OldFormat.Surfaces->LoadNow();
 		OldFormat.Verts->LoadNow();
 
-		Vectors = OldFormat.Vectors->Vectors;
-		Points = OldFormat.Points->Vectors;
-		Nodes = OldFormat.Nodes->Nodes;
-		Zones = OldFormat.Nodes->Zones;
+		Vectors = std::move(OldFormat.Vectors->Vectors);
+		Points = std::move(OldFormat.Points->Vectors);
+		Nodes = std::move(OldFormat.Nodes->Nodes);
+		Zones = std::move(OldFormat.Nodes->Zones);
 		if (Zones.size() < 64)
 			Zones.resize(64);
-		Surfaces = OldFormat.Surfaces->Surfaces;
-		Vertices = OldFormat.Verts->Vertices;
+		Surfaces = std::move(OldFormat.Surfaces->Surfaces);
+		Vertices = std::move(OldFormat.Verts->Vertices);
 		NumSharedSides = OldFormat.Verts->NumSharedSides;
 	}
 	else
 	{
 		int count = stream->ReadIndex();
+		Vectors.reserve(count);
 		for (int i = 0; i < count; i++)
 		{
 			vec3 v;
@@ -52,6 +53,7 @@ void UModel::Load(ObjectStream* stream)
 		}
 
 		count = stream->ReadIndex();
+		Points.reserve(count);
 		for (int i = 0; i < count; i++)
 		{
 			vec3 v;
@@ -62,6 +64,7 @@ void UModel::Load(ObjectStream* stream)
 		}
 
 		count = stream->ReadIndex();
+		Nodes.reserve(count);
 		for (int i = 0; i < count; i++)
 		{
 			BspNode node;
@@ -87,6 +90,7 @@ void UModel::Load(ObjectStream* stream)
 		}
 
 		count = stream->ReadIndex();
+		Surfaces.reserve(count);
 		for (int i = 0; i < count; i++)
 		{
 			BspSurface surface;
@@ -105,6 +109,7 @@ void UModel::Load(ObjectStream* stream)
 		}
 
 		count = stream->ReadIndex();
+		Vertices.reserve(count);
 		for (int i = 0; i < count; i++)
 		{
 			BspVert vert;
@@ -116,6 +121,7 @@ void UModel::Load(ObjectStream* stream)
 		NumSharedSides = stream->ReadInt32();
 
 		int32_t NumZones = stream->ReadInt32();
+		Zones.reserve(NumZones);
 		for (int i = 0; i < NumZones; i++)
 		{
 			ZoneProperties zone;
@@ -133,6 +139,7 @@ void UModel::Load(ObjectStream* stream)
 	static uint32_t NextLMCacheID = 0; // For easier unique CacheIDs for lightmap textures
 
 	int count = stream->ReadIndex();
+	LightMap.reserve(count);
 	for (int i = 0; i < count; i++)
 	{
 		LightMapIndex entry;
@@ -153,6 +160,7 @@ void UModel::Load(ObjectStream* stream)
 	stream->ReadBytes(LightBits.data(), (uint32_t)LightBits.size());
 
 	count = stream->ReadIndex();
+	Bounds.reserve(count);
 	for (int i = 0; i < count; i++)
 	{
 		BBox boundingBox;
@@ -167,12 +175,14 @@ void UModel::Load(ObjectStream* stream)
 	}
 
 	count = stream->ReadIndex();
+	LeafHulls.reserve(count);
 	for (int i = 0; i < count; i++)
 	{
 		LeafHulls.push_back(stream->ReadInt32());
 	}
 
 	count = stream->ReadIndex();
+	Leaves.reserve(count);
 	for (int i = 0; i < count; i++)
 	{
 		ConvexVolumeLeaf leaf;
@@ -184,6 +194,7 @@ void UModel::Load(ObjectStream* stream)
 	}
 
 	count = stream->ReadIndex();
+	Lights.reserve(count);
 	for (int i = 0; i < count; i++)
 	{
 		Lights.push_back(stream->ReadObject<UActor>());

@@ -68,7 +68,9 @@ private:
 	Array<ImportTableEntry> ImportTable;
 	uint8_t Guid[16] = {};
 
+#ifndef SURREAL_BADGE
 	std::map<NameString, int> NameHash;
+#endif
 
 	Array<UObject*> ExportObjects;
 

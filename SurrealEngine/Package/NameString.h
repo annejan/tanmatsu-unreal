@@ -2,6 +2,8 @@
 
 #include <vector>
 #include <unordered_map>
+#include <string>
+#include <string_view>
 
 class NameString
 {
@@ -34,6 +36,9 @@ private:
 	int CompareIndex = 0;
 	int SpelledIndex = 0;
 
+#ifdef SURREAL_BADGE
+	void GetIndex(std::string_view value);
+#else
 	void GetIndex(const std::string& value)
 	{
 		// Have we seen this spelling before?
@@ -106,8 +111,11 @@ private:
 		Names.push_back(value);
 		SpellStringToIndex[value] = { CompareIndex, SpelledIndex };
 	}
+#endif
 
 	static Array<std::string> Names;
+#ifndef SURREAL_BADGE
 	static std::unordered_map<std::string, int> CompareStringToIndex;
 	static std::unordered_map<std::string, std::pair<int, int>> SpellStringToIndex;
+#endif
 };

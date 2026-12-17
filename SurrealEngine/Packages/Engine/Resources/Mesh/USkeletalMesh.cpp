@@ -8,6 +8,7 @@ void USkeletalMesh::Load(ObjectStream* stream)
 	ULodMesh::Load(stream);
 
 	int NumExtWedges = stream->ReadIndex();
+	ExtWedges.reserve(NumExtWedges);
 	for (int i = 0; i < NumExtWedges; i++)
 	{
 		ExtMeshWedge wedge;
@@ -19,6 +20,7 @@ void USkeletalMesh::Load(ObjectStream* stream)
 	}
 
 	int NumPoints = stream->ReadIndex();
+	Points.reserve(NumPoints);
 	for (int i = 0; i < NumPoints; i++)
 	{
 		vec3 p;
@@ -29,6 +31,7 @@ void USkeletalMesh::Load(ObjectStream* stream)
 	}
 
 	int NumRefSkeletonBones = stream->ReadIndex();
+	RefSkeleton.reserve(NumRefSkeletonBones);
 	for (int i = 0; i < NumRefSkeletonBones; i++)
 	{
 		RefSkeletonBone bone;
@@ -51,6 +54,7 @@ void USkeletalMesh::Load(ObjectStream* stream)
 	}
 
 	int NumBoneWeightIndices = stream->ReadIndex();
+	BoneWeightIndices.reserve(NumBoneWeightIndices);
 	for (int i = 0; i < NumBoneWeightIndices; i++)
 	{
 		BoneWeightIndex index;
@@ -62,6 +66,7 @@ void USkeletalMesh::Load(ObjectStream* stream)
 	}
 
 	int NumBoneWeights = stream->ReadIndex();
+	BoneWeights.reserve(NumBoneWeights);
 	for (int i = 0; i < NumBoneWeights; i++)
 	{
 		BoneWeight weight;
@@ -71,6 +76,7 @@ void USkeletalMesh::Load(ObjectStream* stream)
 	}
 
 	int NumLocalPoints = stream->ReadIndex();
+	LocalPoints.reserve(NumLocalPoints);
 	for (int i = 0; i < NumLocalPoints; i++)
 	{
 		vec3 p;

@@ -53,7 +53,9 @@ void PackageWriter::Save(UObject* packageObject, std::string filename)
 		if (filename == Source->GetPackageFilePath()) // To do: should we search all open packages?
 		{
 			Source->NameTable = std::move(NameTable);
+#ifndef SURREAL_BADGE
 			Source->NameHash = std::move(NameHash);
+#endif
 			Source->ImportTable = std::move(ImportTable);
 			Source->ExportTable = std::move(ExportTable);
 			Source->ExportObjects = std::move(ExportObjects);

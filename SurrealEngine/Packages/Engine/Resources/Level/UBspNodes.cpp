@@ -8,6 +8,7 @@ void UBspNodes::Load(ObjectStream* stream)
 	UObject::Load(stream);
 	int count = stream->ReadInt32();
 	int maxcount = stream->ReadInt32();
+	Nodes.reserve(count);
 	for (int i = 0; i < count; i++)
 	{
 		BspNode node;
@@ -33,6 +34,7 @@ void UBspNodes::Load(ObjectStream* stream)
 	}
 
 	int32_t NumZones = stream->ReadIndex();
+	Zones.reserve(NumZones);
 	for (int i = 0; i < NumZones; i++)
 	{
 		ZoneProperties zone;

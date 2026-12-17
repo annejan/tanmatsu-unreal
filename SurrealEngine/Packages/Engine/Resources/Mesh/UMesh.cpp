@@ -53,6 +53,7 @@ void UMesh::Load(ObjectStream* stream)
 	uint32_t TrisSkipOffset = 0;
 	if (stream->GetVersion() > 61) TrisSkipOffset = stream->ReadUInt32();
 	int NumTris = stream->ReadIndex();
+	Tris.reserve(NumTris);
 	for (int i = 0; i < NumTris; i++)
 	{
 		MeshTri tri;
@@ -96,6 +97,7 @@ void UMesh::Load(ObjectStream* stream)
 	uint32_t ConnectsSkipOffset = 0;
 	if (stream->GetVersion() > 61) ConnectsSkipOffset = stream->ReadUInt32();
 	int NumConnects = stream->ReadIndex();
+	Connects.reserve(NumConnects);
 	for (int i = 0; i < NumConnects; i++)
 	{
 		MeshVertConnect connect;
@@ -122,6 +124,7 @@ void UMesh::Load(ObjectStream* stream)
 	uint32_t VertLinksSkipOffset = 0;
 	if (stream->GetVersion() > 61) VertLinksSkipOffset = stream->ReadUInt32();
 	int NumVertLinks = stream->ReadIndex();
+	VertLinks.reserve(NumVertLinks);
 	for (int i = 0; i < NumVertLinks; i++)
 	{
 		VertLinks.push_back(stream->ReadInt32());
@@ -130,10 +133,12 @@ void UMesh::Load(ObjectStream* stream)
 		Exception::Throw("Unexpected lazy array size");
 
 	int NumTextures = stream->ReadIndex();
+	Textures.reserve(NumTextures);
 	for (int i = 0; i < NumTextures; i++)
 		Textures.push_back(stream->ReadObject<UTexture>());
 
 	int NumBoundingBoxes = stream->ReadIndex();
+	BoundingBoxes.reserve(NumBoundingBoxes);
 	for (int i = 0; i < NumBoundingBoxes; i++)
 	{
 		BBox bbox;
@@ -148,6 +153,7 @@ void UMesh::Load(ObjectStream* stream)
 	}
 
 	int NumBoundingSpheres = stream->ReadIndex();
+	BoundingSpheres.reserve(NumBoundingSpheres);
 	for (int i = 0; i < NumBoundingSpheres; i++)
 	{
 		float x = stream->ReadFloat();
@@ -185,6 +191,7 @@ void UMesh::Load(ObjectStream* stream)
 	else if (stream->GetVersion() >= 66)
 	{
 		int NumTextureLOD = stream->ReadIndex();
+		TextureLOD.reserve(NumTextureLOD);
 		for (int i = 0; i < NumTextureLOD; i++)
 		{
 			TextureLOD.push_back(stream->ReadFloat());

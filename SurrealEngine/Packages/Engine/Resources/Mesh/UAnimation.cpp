@@ -11,6 +11,7 @@ void UAnimation::Load(ObjectStream* stream)
 		return; // To do: format changed. Figure out how. Maybe the arrays became skippable?
 
 	int NumRefBones = stream->ReadIndex();
+	RefBones.reserve(NumRefBones);
 	for (int i = 0; i < NumRefBones; i++)
 	{
 		RefBone refbone;

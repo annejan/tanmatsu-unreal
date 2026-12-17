@@ -25,6 +25,17 @@ Package::Package(PackageManager* packageManager, const NameString& name, const s
 			int objref = FindObjectReference("Class", nativeClass.Name, {});
 			if (objref == 0)
 			{
+#ifdef SURREAL_BADGE
+				int nameIndex = 0;
+				while (nameIndex < (int)NameTable.size() && NameTable[nameIndex].Name != nativeClass.Name) nameIndex++;
+				if (nameIndex == (int)NameTable.size())
+				{
+					NameTableEntry nameentry;
+					nameentry.Flags = 0;
+					nameentry.Name = nativeClass.Name;
+					NameTable.push_back(nameentry);
+				}
+#else
 				if (NameHash.find(nativeClass.Name) == NameHash.end())
 				{
 					NameTableEntry nameentry;
@@ -33,12 +44,14 @@ Package::Package(PackageManager* packageManager, const NameString& name, const s
 					NameTable.push_back(nameentry);
 					NameHash[nativeClass.Name] = (int)NameTable.size() - 1;
 				}
+				int nameIndex = NameHash[nativeClass.Name];
+#endif
 
 				ExportTableEntry entry;
 				entry.ObjClass = 0;
 				entry.ObjBase = nativeClass.Base.IsNone() ? 0 : FindObjectReference("Class", nativeClass.Base, {});
 				entry.ObjOuter = 0;
-				entry.ObjName = NameHash[nativeClass.Name];
+				entry.ObjName = nameIndex;
 				entry.ObjFlags = ObjectFlags::Native;
 				entry.ObjSize = 0;
 				entry.ObjOffset = 0;
@@ -352,6 +365,10 @@ void Package::ReadTables()
 		}
 	}
 
+	NameTable.reserve(nameCount);
+	ExportTable.reserve(exportCount);
+	ImportTable.reserve(importCount);
+
 	stream->Seek(nameOffset);
 	for (uint32_t i = 0; i < nameCount; i++)
 	{
@@ -359,7 +376,9 @@ void Package::ReadTables()
 		entry.Name = stream->ReadString();
 		entry.Flags = stream->ReadInt32();
 		NameTable.push_back(entry);
+#ifndef SURREAL_BADGE
 		NameHash[entry.Name] = i;
+#endif
 	}
 
 	stream->Seek(exportOffset);

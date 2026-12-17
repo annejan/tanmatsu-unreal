@@ -28,6 +28,7 @@ void ULevel::Load(ObjectStream* stream)
 		Model->LoadNow();
 
 	int count = stream->ReadIndex();
+	ReachSpecs.reserve(count);
 	for (int i = 0; i < count; i++)
 	{
 		LevelReachSpec spec;

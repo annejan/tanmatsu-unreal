@@ -9,6 +9,7 @@ void UFireTexture::Load(ObjectStream* stream)
 
 	auto& sparks = Sparks;
 	int size = stream->ReadIndex();
+	sparks.reserve(size);
 	for (int i = 0; i < size; i++)
 	{
 		Spark spark;

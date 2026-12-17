@@ -24,6 +24,7 @@ void UStaticMesh::Load(ObjectStream* stream)
 	}
 
 	const int NumMaterials = stream->ReadIndex();
+	Materials.reserve(NumMaterials);
 	for (int i = 0; i < NumMaterials; i++)
 	{
 		MeshMaterial material;

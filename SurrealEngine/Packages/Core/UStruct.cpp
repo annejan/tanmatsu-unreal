@@ -47,12 +47,18 @@ void UStruct::Load(ObjectStream* stream)
 	}
 	uint32_t rawEnd = stream->Tell();
 
+#ifdef SURREAL_BADGE
+	Bytecode.shrink_to_fit();
+	CodePackage = stream->GetPackage();
+	Code.Owner = this;
+#else
 	// Keep a copy of the original stream as we can't write it yet for the save function
 	BytecodeRaw.resize(rawEnd - rawStart);
 	stream->Seek(rawStart);
 	stream->ReadBytes(BytecodeRaw.data(), (uint32_t)BytecodeRaw.size());
 
 	Code = std::make_shared<::Bytecode>(Bytecode, stream->GetPackage());
+#endif
 
 	Array<UProperty*> properties;
 
@@ -131,6 +137,7 @@ void UStruct::Load(ObjectStream* stream)
 	}
 
 	Properties = std::move(properties);
+	Properties.shrink_to_fit();
 	StructAlignment = structAlignment;
 	StructSize = offset;
 
@@ -149,6 +156,14 @@ void UStruct::Load(ObjectStream* stream)
 	if (ScriptText)
 		ScriptText->LoadNow();
 }
+
+#ifdef SURREAL_BADGE
+void UStruct::LazyCode::Decode() const
+{
+	Decoded = new ::Bytecode(Owner->Bytecode, Owner->CodePackage);
+	Owner->Bytecode = {};
+}
+#endif
 
 void UStruct::Save(PackageStreamWriter* stream)
 {

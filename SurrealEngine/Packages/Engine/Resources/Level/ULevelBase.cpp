@@ -23,6 +23,7 @@ void ULevelBase::Load(ObjectStream* stream)
 	Portal = stream->ReadString();
 
 	int optcount = stream->ReadIndex();
+	Options.reserve(optcount);
 	for (int i = 0; i < optcount; i++)
 		Options.push_back(stream->ReadString());
 

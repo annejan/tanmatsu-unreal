@@ -8,14 +8,17 @@ void ULodMesh::Load(ObjectStream* stream)
 	UMesh::Load(stream);
 
 	int NumCollapsePointThus = stream->ReadIndex();
+	CollapsePointThus.reserve(NumCollapsePointThus);
 	for (int i = 0; i < NumCollapsePointThus; i++)
 		CollapsePointThus.push_back(stream->ReadUInt16());
 
 	int NumFaceLevel = stream->ReadIndex();
+	FaceLevel.reserve(NumFaceLevel);
 	for (int i = 0; i < NumFaceLevel; i++)
 		FaceLevel.push_back(stream->ReadUInt16());
 
 	int NumFaces = stream->ReadIndex();
+	Faces.reserve(NumFaces);
 	for (int i = 0; i < NumFaces; i++)
 	{
 		MeshFace face;
@@ -27,10 +30,12 @@ void ULodMesh::Load(ObjectStream* stream)
 	}
 
 	int NumCollapseWedgeThus = stream->ReadIndex();
+	CollapseWedgeThus.reserve(NumCollapseWedgeThus);
 	for (int i = 0; i < NumCollapseWedgeThus; i++)
 		CollapseWedgeThus.push_back(stream->ReadUInt16());
 
 	int NumWedges = stream->ReadIndex();
+	Wedges.reserve(NumWedges);
 	for (int i = 0; i < NumWedges; i++)
 	{
 		MeshWedge wedge;
@@ -41,6 +46,7 @@ void ULodMesh::Load(ObjectStream* stream)
 	}
 
 	int NumMaterials = stream->ReadIndex();
+	Materials.reserve(NumMaterials);
 	for (int i = 0; i < NumMaterials; i++)
 	{
 		MeshMaterial material;
@@ -50,6 +56,7 @@ void ULodMesh::Load(ObjectStream* stream)
 	}
 
 	int NumSpecialFaces = stream->ReadIndex();
+	SpecialFaces.reserve(NumSpecialFaces);
 	for (int i = 0; i < NumSpecialFaces; i++)
 	{
 		MeshFace face;
@@ -70,6 +77,7 @@ void ULodMesh::Load(ObjectStream* stream)
 	LODZDisplace = stream->ReadFloat();
 
 	int NumReMapAnimVerts = stream->ReadIndex();
+	ReMapAnimVerts.reserve(NumReMapAnimVerts);
 	for (int i = 0; i < NumReMapAnimVerts; i++)
 		ReMapAnimVerts.push_back(stream->ReadUInt16());
 

@@ -6,16 +6,27 @@
 
 // Note: this never frees the memory again.
 // We may want to maintain a list of Bytecode instances in the process and compact if it grows too big
+#ifdef SURREAL_BADGE
+MemoryArena Bytecode::arena(32 * 1024);
+#else
 MemoryArena Bytecode::arena(1024 * 1024);
+#endif
 
 Bytecode::Bytecode(const Array<uint8_t>& bytecode, Package* package)
 {
 	BytecodeStream stream(bytecode.data(), bytecode.size(), package);
 	while (!stream.IsEnd())
 	{
+#ifdef SURREAL_BADGE
+		StatementOffsets.push_back(stream.GetOffset());
+#endif
 		Statements.push_back(ReadToken(&stream, 0));
 		Statements.back()->StatementIndex = (int)Statements.size() - 1;
 	}
+#ifdef SURREAL_BADGE
+	Statements.shrink_to_fit();
+	StatementOffsets.shrink_to_fit();
+#endif
 }
 
 Expression* Bytecode::ReadToken(BytecodeStream* stream, int depth)

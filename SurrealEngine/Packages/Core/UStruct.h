@@ -33,7 +33,22 @@ public:
 #endif
 	UStruct* StructParent = nullptr;
 	Array<uint8_t> Bytecode, BytecodeRaw;
+#ifdef SURREAL_BADGE
+	// Decoded at the first run: most functions never run in a level.
+	class LazyCode
+	{
+	public:
+		::Bytecode* operator->() const { if (!Decoded) Decode(); return Decoded; }
+		explicit operator bool() const { return Owner != nullptr; }
+		UStruct* Owner = nullptr;
+	private:
+		void Decode() const;
+		mutable ::Bytecode* Decoded = nullptr;
+	} Code;
+	Package* CodePackage = nullptr;
+#else
 	std::shared_ptr<::Bytecode> Code;
+#endif
 
 	size_t StructAlignment = 1;
 	size_t StructSize = 0;

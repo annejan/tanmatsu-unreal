@@ -5,6 +5,7 @@
 #include "Package/Package.h"
 #include "Expression.h"
 #include "Utils/MemoryArena.h"
+#include <algorithm>
 
 class BytecodeStream;
 
@@ -13,6 +14,21 @@ class Bytecode
 public:
 	Bytecode(const Array<uint8_t>& bytecode, Package* package);
 
+#ifdef SURREAL_BADGE
+	// Only statements are jump targets: one sorted offset for each
+	int FindStatementIndex(uint16_t offset) const
+	{
+		auto it = std::lower_bound(StatementOffsets.begin(), StatementOffsets.end(), offset);
+		return it != StatementOffsets.end() && *it == offset ? (int)(it - StatementOffsets.begin()) : -1;
+	}
+
+	int FindOffset(int statementIndex) const
+	{
+		return statementIndex >= 0 && (size_t)statementIndex < StatementOffsets.size() ? StatementOffsets[statementIndex] : -1;
+	}
+
+	Array<uint16_t> StatementOffsets;
+#else
 	int FindStatementIndex(uint16_t offset) const
 	{
 		auto it = OffsetToExpression.find(offset);
@@ -28,6 +44,7 @@ public:
 		}
 		return -1;
 	}
+#endif
 
 	int FindLabelIndex(const NameString& label)
 	{
@@ -53,12 +70,18 @@ private:
 	template<typename T>
 	T* Create(uint16_t offset)
 	{
+#ifdef SURREAL_BADGE
+		return new (arena.Allocate(sizeof(T), alignof(T))) T(); // Never destroyed
+#else
 		T* obj = arena.Create<T>();
 		OffsetToExpression[offset] = obj;
 		return obj;
+#endif
 	}
 
+#ifndef SURREAL_BADGE
 	std::map<uint16_t, Expression*> OffsetToExpression;
+#endif
 	static MemoryArena arena;
 };
 
