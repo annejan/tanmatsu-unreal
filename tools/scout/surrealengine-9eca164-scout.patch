@@ -1,0 +1,189 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 9fbf2bb..378c845 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -1193,6 +1193,10 @@ set_target_properties(SurrealEditor PROPERTIES CXX_STANDARD 20)
+ add_executable(SurrealDebugger ${SURREALDEBUGGER_SOURCES})
+ target_link_libraries(SurrealDebugger SurrealCommon ${SURREALCOMMON_LIBS})
+ set_target_properties(SurrealDebugger PROPERTIES CXX_STANDARD 20)
++add_executable(SurrealScout SurrealEngine/MainScout.cpp)
++target_link_libraries(SurrealScout SurrealCommon ${SURREALCOMMON_LIBS})
++set_target_properties(SurrealScout PROPERTIES CXX_STANDARD 20)
++target_compile_options(SurrealScout PRIVATE -fno-access-control)
+ 
+ function( create_zip_source_groups FOLDER_NAME ZIP_DIR )
+ 	file(GLOB ZIP_SRCS ${ZIP_DIR}/*)
+diff --git a/SurrealEngine/Engine.cpp b/SurrealEngine/Engine.cpp
+index 0d28bde..cef5efe 100644
+--- a/SurrealEngine/Engine.cpp
++++ b/SurrealEngine/Engine.cpp
+@@ -120,9 +120,20 @@ Engine::~Engine()
+ 	engine = nullptr;
+ }
+ 
++
++#include "RenderDevice/NullScout.h"
++#include <malloc.h>
++#include <linux/perf_event.h>
++#include <sys/syscall.h>
++#include <sys/ioctl.h>
++#include <unistd.h>
++static long long ScoutInstr() { static int fd=-2; if(fd==-2){ perf_event_attr a{}; a.type=PERF_TYPE_HARDWARE; a.size=sizeof(a); a.config=PERF_COUNT_HW_INSTRUCTIONS; a.exclude_kernel=1; a.exclude_hv=1; fd=syscall(SYS_perf_event_open,&a,0,-1,-1,0);} long long v=0; if(fd>=0) (void)!read(fd,&v,8); return v; }
++static void ScoutMem(const char* w) { auto m=mallinfo2(); fprintf(stderr,"SCOUT %-12s heap %.2f MB\n",w,(m.uordblks+m.hblkhd)/1048576.0); }
++static long long sT0,sT1,sT2,sTick,sDraw;
+ void Engine::Run()
+ {
+ 	LogMessage("Game: " + LaunchInfo.gameName + " (Version: " + LaunchInfo.gameVersionString + ")");
++	ScoutMem("packages");
+ 	LoadEngineSettings();
+ 	LogMessage("Loaded Engine settings");
+ 	LoadKeybindings();
+@@ -144,15 +155,19 @@ void Engine::Run()
+ 		PlayAVI({ "playavi", "INTRO.AVI", "N" });
+ 	}
+ 
++	ScoutMem("window");
+ 	if (!LaunchInfo.noEntryMap)
+ 		LoadEntryMap();
++	ScoutMem("entry");
+ 
+ 	if (LaunchInfo.url.empty())
+ 		LoadMap(GetDefaultURL(packages->GetIniValue("system", "URL", "LocalMap")));
+ 	else
+ 		LoadMap(UnrealURL(GetDefaultURL(packages->GetIniValue("system", "URL", "LocalMap")), LaunchInfo.url));
+ 
++	ScoutMem("map");
+ 	LoginPlayer();
++	ScoutMem("login");
+ 
+ 	auto objprop = GC::Alloc<UObjectProperty>(NameString(), nullptr, ObjectFlags::NoFlags);
+ 	auto vecprop = GC::Alloc<UStructProperty>(NameString(), nullptr, ObjectFlags::NoFlags);
+@@ -170,7 +185,7 @@ void Engine::Run()
+ 		// Check if there is a request to save the game: save the game if that's the case
+ 		// Check if there is a new map to load (next level, saved game etc.): load it if that's the case
+ 
+-		// Tick everything
++		sT0=ScoutInstr();
+ 		if (LaunchInfo.IsUnreal1_227() && viewport->Actor())
+ 			currentZoneTimeDilation = viewport->Actor()->PlayerReplicationInfo()->PlayerZone()->ZoneTimeDilation();
+ 
+@@ -241,7 +256,11 @@ void Engine::Run()
+ 		UpdateAudio();
+ 
+ 		viewport->SetViewportRect(0, 0, engine->window->GetPixelWidth(), engine->window->GetPixelHeight());
++		sT1=ScoutInstr();
+ 		render->DrawGame(levelElapsed);
++		sT2=ScoutInstr(); sTick+=sT1-sT0; sDraw+=sT2-sT1;
++		{ static int n=0; static int mx=atoi(getenv("SCOUT_FRAMES")?getenv("SCOUT_FRAMES"):"0"); usleep(50000);
++		if (mx && ++n%60==0) { fprintf(stderr,"SCOUT frame %d tick %.2f Minstr draw %.2f Minstr surf %ld tris %ld mesh tris %ld tiles %ld px %.0f of %d actors %d\n",n,sTick/60e6,sDraw/60e6,gScout.surf/60,gScout.surfTris/60,gScout.gourTris/60,gScout.tiles/60,gScout.area/60,window->GetPixelWidth()*window->GetPixelHeight(),(int)Level->Actors.size()); ScoutMem("frame"); sTick=sDraw=0; gScout=ScoutStats(); if(n>=mx) { if(gFloor) gFloor(); quit=true; } } }
+ 
+ 		// Save the game if there is a request for it
+ 		if (SaveGameInfo.SaveGameSlot != DONT_SAVE_GAME)
+diff --git a/SurrealEngine/GameWindow.cpp b/SurrealEngine/GameWindow.cpp
+index 878f7f0..a4e3ad0 100644
+--- a/SurrealEngine/GameWindow.cpp
++++ b/SurrealEngine/GameWindow.cpp
+@@ -163,6 +163,7 @@ std::unique_ptr<GameWindow> GameWindow::Create(GameWindowHost* windowHost)
+ 	case RenderDeviceType::D3D12: api = RenderAPI::D3D12; break;
+ 	case RenderDeviceType::OpenGL: api = RenderAPI::OpenGL; break;
+ 	}
++	if (getenv("SCOUT_FRAMES")) api = RenderAPI::Unspecified;
+ 	return std::make_unique<GameWindow>(windowHost, api);
+ }
+ 
+diff --git a/SurrealEngine/MainScout.cpp b/SurrealEngine/MainScout.cpp
+new file mode 100644
+index 0000000..218269b
+--- /dev/null
++++ b/SurrealEngine/MainScout.cpp
+@@ -0,0 +1,31 @@
++#include "Precomp.h"
++#include "GameFolder.h"
++#include "Engine.h"
++#include "LauncherSettings.h"
++#include "Utils/CommandLine.h"
++#include "Utils/Logger.h"
++#include "UI/WidgetResourceData.h"
++#include <iostream>
++#include <map>
++#include <set>
++#include <algorithm>
++#include "RenderDevice/NullScout.h"
++#include "Package/Package.h"
++#include "Package/PackageManager.h"
++#include "Packages/Core/UClass.h"
++static std::string Cn(Package* p,int c){ if(c==0) return "Class"; return c<0? p->GetName(p->ImportTable[-c-1].ObjName).ToString() : p->GetName(p->ExportTable[c-1].ObjName).ToString(); }
++static void Floor() {
++	std::map<std::string, std::pair<long,long>> by; long tot=0;
++	for (auto& it : engine->packages->packages) { if(!it.second) continue; Package* p = it.second.get(); 
++		for (size_t i=0;i<p->ExportObjects.size();i++) { UObject* o=p->ExportObjects[i]; if(!o) continue; long z=p->ExportTable[i].ObjSize; std::string c=Cn(p,p->ExportTable[i].ObjClass); by[c].first++; by[c].second+=z; tot+=z; } }
++	std::vector<std::pair<long,std::string>> v; for(auto&b:by) v.push_back({b.second.second,b.first}); std::sort(v.rbegin(),v.rend());
++	fprintf(stderr,"FLOOR total %.2f MB:",tot/1048576.0); for(size_t i=0;i<v.size()&&i<14;i++) fprintf(stderr," %s %.2f (%ld)",v[i].second.c_str(),v[i].first/1048576.0,by[v[i].second].first); fprintf(stderr,"\n");
++}
++int main(int argc, char** argv) {
++	Array<std::string> args; for (int i=1;i<argc;i++) args.push_back(argv[i]);
++	try { InitWidgetResources("dark"); gFloor=Floor; CommandLine cmd(args); commandline=&cmd; LauncherSettings::Get().Games.SearchList.clear(); LauncherSettings::Get().Games.SearchList.push_back(getenv("SCOUT_GAME")); GameFolderSelection::UpdateList();
++	for (auto& g : GameFolderSelection::Games) std::cerr<<"game "<<g.gameName<<" "<<g.gameVersionString<<" "<<g.gameRootFolder<<"\n";
++	GameLaunchInfo info=GameFolderSelection::GetLaunchInfo(0); Engine e(info); e.Run(); }
++	catch (const std::exception& e) { std::cerr<<"EXC "<<e.what()<<"\n"; return 1; }
++	_Exit(0);
++}
+diff --git a/SurrealEngine/RenderDevice/NullScout.h b/SurrealEngine/RenderDevice/NullScout.h
+new file mode 100644
+index 0000000..5487a47
+--- /dev/null
++++ b/SurrealEngine/RenderDevice/NullScout.h
+@@ -0,0 +1,36 @@
++#pragma once
++#include "RenderDevice.h"
++struct ScoutStats { long surf=0, surfTris=0, gour=0, gourTris=0, tiles=0; double area=0, texBytes=0; };
++extern ScoutStats gScout;
++extern void (*gFloor)();
++class NullScoutDevice : public RenderDevice {
++public:
++	NullScoutDevice(Widget* v) { Viewport = v; }
++	SceneNode* F = nullptr;
++	double PolyArea(const vec3* p, int n, int stride) {
++		double a=0; float px=0,py=0,fx=0,fy=0; bool first=true;
++		for (int i=0;i<n;i++){ const vec3& q=*(const vec3*)((const char*)p+i*stride); float z=q.z<1?1:q.z; float x=q.x/z, y=q.y/z; 
++			float s=F? F->FX*0.5f/std::tan(F->FovAngle*3.14159f/360.0f):200; x=x*s; y=y*s; float hx=F?F->FX2:200, hy=F?F->FY2:120; x=x<-hx?-hx:x>hx?hx:x; y=y<-hy?-hy:y>hy?hy:y;
++			if(first){fx=x;fy=y;first=false;} else a+=px*y-x*py; px=x;py=y; }
++		a+=px*fy-fx*py; return std::fabs(a)*0.5; }
++	void Flush(bool) override {}
++	void Lock(vec4, vec4, vec4, uint8_t*, int*) override {}
++	void Unlock(bool) override {}
++	void DrawComplexSurface(SurfaceInfo&, SurfaceFacet& f) override { gScout.surf++; if (f.VertexCount>2){ gScout.surfTris+=f.VertexCount-2; gScout.area+=PolyArea(f.Vertices,f.VertexCount,sizeof(vec3)); } }
++	void DrawGouraudPolygon(TextureInfo&, const GouraudVertex* p, int n, uint32_t) override { gScout.gour++; gScout.gourTris+=n-2; gScout.area+=PolyArea(&p->Point,n,sizeof(GouraudVertex)); }
++	void DrawStencilPolygon(StencilPolygonType, const vec3*, int) override {}
++	void DrawTile(TextureInfo&, float, float, float, float, float, float, float, float, float, vec4, vec4, uint32_t) override { gScout.tiles++; }
++	void Draw3DLine(vec4, uint32_t, vec3, vec3) override {}
++	void Draw2DLine(vec4, uint32_t, vec3, vec3) override {}
++	void Draw2DPoint(vec4, uint32_t, float, float, float, float, float) override {}
++	void SetStencilRef(int) override {}
++	void ClearZ() override {}
++	void PushHit(const uint8_t*, int) override {}
++	void PopHit(int, bool) override {}
++	void ReadPixels(TextureColor*) override {}
++	void EndFlash() override {}
++	void SetSceneNode(SceneNode* f) override { F=f; }
++	void PrecacheTexture(TextureInfo&, uint32_t) override {}
++	bool SupportsTextureFormat(TextureFormat f) override { return f==TextureFormat::P8; }
++	void UpdateTextureRect(TextureInfo&, int, int, int, int) override {}
++};
+diff --git a/SurrealEngine/RenderDevice/RenderDevice.cpp b/SurrealEngine/RenderDevice/RenderDevice.cpp
+index 4376ba4..42a8269 100644
+--- a/SurrealEngine/RenderDevice/RenderDevice.cpp
++++ b/SurrealEngine/RenderDevice/RenderDevice.cpp
+@@ -27,8 +27,12 @@ RenderDevice::RenderDevice()
+ 	UseDebugLayer = settings.RenderDevice.UseDebugLayer;
+ }
+ 
++#include "NullScout.h"
++ScoutStats gScout;
++void (*gFloor)() = nullptr;
+ std::unique_ptr<RenderDevice> RenderDevice::Create(Widget* viewport, RenderAPI renderAPI)
+ {
++	if (getenv("SCOUT_FRAMES")) return std::make_unique<NullScoutDevice>(viewport);
+ 	if (renderAPI == RenderAPI::Vulkan)
+ 	{
+ 		return std::make_unique<VulkanRenderDevice>(viewport);

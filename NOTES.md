@@ -1,0 +1,104 @@
+# Unreal for Tanmatsu: notes
+
+## The human's answers
+
+- 2026-12-17: "halflife runs .. what about unreal ?" No go or no-go given yet.
+
+## Decisions
+
+None yet. Nothing has run on the badge.
+
+## Scout results (2026-12-17, PC only)
+
+Game data: Unreal Gold 226b, Steam
+(`~/.local/share/Steam/steamapps/common/Unreal Gold`).
+
+### Code bases
+
+- dpjudas/SurrealEngine 9eca164: a reimplementation, zlib licence, C++20.
+  Renderers: Vulkan, OpenGL, D3D11. No software renderer. Its "No AI Code
+  Rule" asks that LLM-made changes are not sent as pull requests and stay in
+  a fork. `Docs/Status.md`: AI not fully functional, saving not fully
+  implemented, movers do not crush or return, semisolid brushes let the
+  player fall through.
+- fgsfdsfgs/UE1: the v200 engine source with SDL2 and a Vita port. The
+  repository has no licence. It wants the v200 retail data, not Gold.
+- stephank/surreal: parts of the UT 432 source only, not a full engine.
+
+### Measured: SurrealEngine, x86-64, 400x240, a renderer that draws nothing
+
+`tools/scout/`: the patch and the run script (paths are of the scout
+session). Heap from `mallinfo2`. Packed size: the sum of `ObjSize` of the
+loaded exports in the packages, without the map file itself. Instructions:
+user mode, per frame, average over 60 frames, no pixel work.
+
+| Map | Heap | Packed size | Map file | Tick | Draw front end |
+|---|---|---|---|---|---|
+| DmDeathFan | 86 MB | 13.8 MB | 0.4 MB | 0.9 M | 8.9 M |
+| Vortex2 | 110 MB | 18.7 MB | 3.6 MB | 1.4 M | 24.8 M |
+| NyLeve | 125 MB | 21.9 MB | 5.5 MB | 5.7 M | 8.3 M |
+| Chizra | 163 MB | 28.0 MB | 7.3 MB | 41.3 M | 5.7 M |
+| Dig | 185 MB | 24.6 MB | 6.6 MB | 6.7 M | 25.1 M |
+| Dark | 211 MB | 25.6 MB | 9.5 MB | 6.9 M | 11.8 M |
+| Bluff | 240 MB | 32.2 MB | 9.4 MB | 17.5 M | 31.3 M |
+| SkyTown | 296 MB | 30.0 MB | 7.2 MB | 20.0 M | 19.4 M |
+
+Where the heap goes (heaptrack, SkyTown): `ULodMesh::CheckBuffers` 146 MB
+(mesh buffers for the GPU), `UMesh::Load` 53 MB (4-byte packed vertices
+kept as 12-byte vectors plus 12-byte normals), textures 22 MB, BSP 11 MB,
+sounds 10 MB, objects and property maps about 25 MB.
+
+Packed size by class (Bluff): textures 11.2, sounds 9.9, meshes 7.6, script
+source text 1.5, music 0.8 MB.
+
+### Code size for the P4 (riscv32-esp-elf-gcc 15.2, -Os)
+
+264 of 274 files compile with a small shim (`aligned_alloc`, `PATH_MAX`).
+Text 2.85 MB before linking, with 238 KB for Deus Ex and other games.
+`.bss` 1.1 MB. AppFS limit 3200K.
+
+## Prototype results (2026-12-17, PC only, 32-bit x86)
+
+The human said yes to the PC prototype. Not asked yet: badge work, pushing,
+publishing. The code is in `SurrealEngine/` (ignored here), a local clone with
+branch `tanmatsu` from 9eca164. Upstream refuses code made with an LLM: never
+send it there.
+
+Gate: NyLeve under 28 MB in a 32-bit build. **Passed: peak 18.8 MB.**
+
+Test: `tools/fly-through.sh 240 <maps>`. 240 frames, the camera visits path
+nodes over the whole map and turns by 90 degrees each frame, 400x240.
+Peak is the largest heap during the run, loading included.
+
+| Map | Heap after load | Peak | Work per frame, average | Worst |
+|---|---|---|---|---|
+| DmDeathFan | 7.6 MB | 11.3 MB | 36 M | 75 M |
+| Vortex2 | 11.2 MB | 15.7 MB | 34 M | 120 M |
+| NyLeve | 11.8 MB | 18.8 MB | 38 M | 88 M |
+| Dig | 15.8 MB | 24.8 MB | 58 M | 267 M |
+| SkyTown | 17.7 MB | 27.0 MB | 56 M | 288 M |
+| Bluff | 19.6 MB | 30.2 MB | 61 M | 254 M |
+
+Work is x86 instructions (tick and draw), not P4 time. NyLeve, DmDeathFan and
+Vortex2 also ran with a hard heap limit of 22 MB.
+
+The first prototype needed 104 MB for NyLeve at the spawn point. What went:
+pixels, mesh vertices and shadow bits stay in the package files behind one
+2.5 MB cache; sounds and music keep only their place in the file; script text
+is skipped and bytecode is decoded at the first run; plain `Brush` actors are
+not loaded (their geometry is in the BSP); lightmaps have 8 bits a channel and
+a 1 MB limit; names are stored once.
+
+Not tested: sound (silent, its memory is not in the figures), input, walking,
+menus, mirrors and warp zones on purpose, level changes, saved games. Saving a
+level does not work in this build: light maps are not written. Bluff and
+SkyTown read 42 and 70 MB in 240 frames, because the camera jumps; walking
+must be measured on the SD card.
+
+## Lessons for the skill
+
+- Measure a 3D engine's memory while the camera goes over the whole map, not at the spawn point: NyLeve was 22.7 MB standing still and 31.8 MB peak on the tour. Source: badge/Main.cpp `BadgeCamera`. Badge: no. Belongs: storage-memory.md.
+- Build the PC prototype with `-m32`: pointers have the size of the P4's, and an LD_PRELOAD with a heap limit shows if a map fits. Source: badge/heapcap.c. Badge: no. Belongs: diagnostics.md.
+- Unreal levels hold a Brush actor with model and polygons for each editor brush; the game does not need them. Source: Package.cpp `LoadExportObject`. Badge: no. Belongs: storage-memory.md.
+- Before a field is removed as unused, search for both `.name` and `->name`. Badge: no. Belongs: scaffold/patching.md.
+- A picture that differs between two builds can be a blinking light: run each build several times before you blame the change. Badge: no. Belongs: diagnostics.md.
