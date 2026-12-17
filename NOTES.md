@@ -4,11 +4,25 @@
 
 - 2026-12-17: "halflife runs .. what about unreal ?"
 - 2026-12-17: "yeah" to the PC prototype in a local fork of SurrealEngine.
+- 2026-12-17: "yes when badge is free" and "test on .. I'm in bed" to: a test
+  build that only flies through DmDeathFan, installed over badgelink, with the
+  Unreal files it needs copied to the SD card, run with nobody at the badge.
+  Not asked: pushing, publishing.
 
 ## Decisions
 
 Engine: SurrealEngine with a software renderer, 400x240, pixels read from the
-SD card on demand. Nothing has run on the badge.
+SD card on demand.
+
+Badge app: `main/` and `components/unreal/`, a speed test that leaves by
+itself. Game folder `/sd/unreal`; `run.txt` there can hold the map, the seconds
+and the word `profile`, one a line. Results: `log.txt` (the line `UE result`),
+`frames.csv` and `shot*.ppm` in the same folder.
+
+Ways back to the launcher: the end of the tour; a timer from the first moment
+(60 s for the start-up, then load limit + test time + 30 s, 15 s for the way
+out); a task for a hang of the engine; a flag kept over a restart, so that a
+run after a crash, stall or watchdog leaves and does not test again.
 
 ## Scout results (2026-12-17, PC only)
 
@@ -104,3 +118,5 @@ must be measured on the SD card.
 - Unreal levels hold a Brush actor with model and polygons for each editor brush; the game does not need them. Source: Package.cpp `LoadExportObject`. Badge: no. Belongs: storage-memory.md.
 - Before a field is removed as unused, search for both `.name` and `->name`. Badge: no. Belongs: scaffold/patching.md.
 - A picture that differs between two builds can be a blinking light: run each build several times before you blame the change. Badge: no. Belongs: diagnostics.md.
+- The stall detector of `tpk_crashlog` restarts with plain `esp_restart()`, so the same app starts again: an app that runs a test at its start loops for ever. Keep a flag in RTC_NOINIT memory and leave when it is set. Source: main/main.c `run_magic`. Badge: no (found in review). Belongs: diagnostics.md.
+- `char` is unsigned on RISC-V: build engines from x86 with `-fsigned-char`. Source: components/unreal/CMakeLists.txt. Badge: no. Belongs: scaffold/toolchain.md.
