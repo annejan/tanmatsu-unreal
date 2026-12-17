@@ -44,6 +44,14 @@ frame. Every run went back to the launcher by itself.
 Run 6: 6.7 frames a second; the slowest place 175 ms a frame, the fastest 127,
 the worst single frame 462. The profiler ran in 2 to 6.
 
+Run 7, the castle flyby (`Unreal.unr`, the game's own benchmark; run 6's engine):
+one loop, 52 s, 154 frames, **2.94 frames a second**. Frame 340 ms, tick 56,
+draw 288 of which raster 123; p50 284, p90 614, worst 905. Draw without raster is
+the biggest part: 166 ms, and 360 to 380 near the end of the loop, with 400 to
+460 surfaces and 220 mesh polygons in view. PSRAM free at the least 15.9 MB. No
+script errors. On the PC the loop is 52 s too, peak heap 12.6 MB. No profile of
+it yet. This is the benchmark from now on (the human, 2026-12-17).
+
 Runs 1 to 3 saw fewer places than run 4, so their draw times do not compare.
 Loading takes 27 s: 19 s for the packages, 4 s for the map. PSRAM free after
 the tour: 18 MB. The picture is right, with the HUD, from run 4 on.
@@ -57,8 +65,8 @@ Profile of run 4: 18% was the rasteriser's `float` to 64-bit conversion, 14%
 line traces and sweeps in software `double`. Both are changed in run 5. Profile of run 5: `Raster` 37%, `BspClipper`
 15%, locks (most in malloc and queues) 7%, `SampleLight` 6%, ROM 5%.
 
-After the runs the app is removed from AppFS (other sessions need the room); the
-game data stays in `/sd/unreal`. Only DmDeathFan's files are on the card.
+The app with the flyby is installed on the badge since run 7 (the human asked for
+it; 40 pages, none left). `/sd/unreal` has the files for DmDeathFan and the flyby.
 
 Next, not started: draw on the second core (now idle), a cheaper lightmap
 sample, the 27 s load (callgrind over the load alone, after tanmatsu-gta).
