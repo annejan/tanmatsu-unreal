@@ -122,6 +122,8 @@ public:
 
 	template<typename T> T ToType()
 	{
+		using Plain = std::remove_cvref_t<std::remove_pointer_t<std::remove_cvref_t<T>>>;
+		static_assert(!std::is_arithmetic_v<Plain>, "No conversion to this number type: the script would get 0 or an error");
 		if constexpr (std::is_reference_v<T>)
 		{
 			CheckType(ExpressionValueType::ValueStruct);
@@ -354,6 +356,14 @@ template<> inline Color* ExpressionValue::ToType() { if (Type == ExpressionValue
 template<> inline IpAddr* ExpressionValue::ToType() { if (Type == ExpressionValueType::Nothing) return nullptr; CheckType(ExpressionValueType::ValueStruct); return PtrIpAddr; }
 template<> inline Coords* ExpressionValue::ToType() { if (Type == ExpressionValueType::Nothing) return nullptr; CheckType(ExpressionValueType::ValueCoords); return PtrCoords; }
 template<> inline quaternion* ExpressionValue::ToType() { if (Type == ExpressionValueType::Nothing) return nullptr; CheckType(ExpressionValueType::ValueQuat); return PtrQuat; }
+
+#ifdef ESP_PLATFORM
+// int32_t is long on the P4, so these are other types than the ones above
+template<> inline int ExpressionValue::ToType() { return ToInt(); }
+template<> inline int& ExpressionValue::ToType() { CheckType(ExpressionValueType::ValueInt); return *reinterpret_cast<int*>(PtrInt); }
+template<> inline std::optional<int> ExpressionValue::ToType() { if (Type != ExpressionValueType::Nothing) return ToInt(); else return {}; }
+template<> inline int* ExpressionValue::ToType() { if (Type == ExpressionValueType::Nothing) return nullptr; CheckType(ExpressionValueType::ValueInt); return reinterpret_cast<int*>(PtrInt); }
+#endif
 
 inline ExpressionValue ExpressionValue::DefaultValue(UProperty* prop)
 {
