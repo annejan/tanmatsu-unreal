@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Packages/Engine/Resources/UPrimitive.h"
+#include "Packages/Engine/Resources/Textures/UBitmap.h"
 
 class UTexture;
 class UAnimation;
@@ -92,9 +93,11 @@ public:
 	// 11:11:10 bits, as in the package file
 	struct PackedVerts
 	{
-		Array<int32_t> Data;
-		size_t size() const { return Data.size(); }
-		vec3 operator[](size_t i) const { int32_t v = Data[i]; return { (float)((v << 21) >> 21), (float)((v << 10) >> 21), (float)(v >> 22) }; }
+		mutable UnrealMipmap Block; // In the package file until it is drawn, then in the mip cache
+		size_t size() const { return Block.FileSize / 4; }
+		const int32_t* Data() const { return (const int32_t*)Block.Pixels(); }
+		static vec3 Unpack(int32_t v) { return { (float)((v << 21) >> 21), (float)((v << 10) >> 21), (float)(v >> 22) }; }
+		vec3 operator[](size_t i) const { return Unpack(Data()[i]); }
 	} Verts;
 #else
 	Array<vec3> Verts;

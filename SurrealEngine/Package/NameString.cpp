@@ -2,11 +2,12 @@
 #include "Precomp.h"
 #include "NameString.h"
 
-Array<std::string> NameString::Names;
 #ifndef SURREAL_BADGE
+Array<std::string> NameString::Names;
 std::unordered_map<std::string, int> NameString::CompareStringToIndex;
 std::unordered_map<std::string, std::pair<int, int>> NameString::SpellStringToIndex;
 #else
+std::deque<std::string> NameString::Names;
 
 // Each spelling is stored once. One open-addressing table, hashed without case: all spellings
 // of a name are in one probe run, and the first of them is the compare index.

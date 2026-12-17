@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Packages/Engine/Resources/UPrimitive.h"
+#include "Packages/Engine/Resources/Textures/UBitmap.h"
 
 class UDecal;
 class UTexture;
@@ -39,16 +40,23 @@ public:
 	float PlaneW;
 	uint64_t ZoneMask;
 	uint8_t NodeFlags;
+#ifdef SURREAL_BADGE
+	uint8_t NumVertices;
+	uint8_t Zone0; // 0 to 63
+	uint8_t Zone1;
+#endif
 	int VertPool;
 	int Surf;
 	int Back;
 	int Front;
-	int Plane;
+	int Plane; // Next node on the same plane, or -1
 	int CollisionBound;
 	int RenderBound;
+#ifndef SURREAL_BADGE
 	int Zone0;
 	int Zone1;
 	uint8_t NumVertices;
+#endif
 	int32_t Leaf0;
 	int32_t Leaf1;
 
@@ -81,7 +89,11 @@ class BspVert
 {
 public:
 	int Vertex;
+#ifdef SURREAL_BADGE
+	static constexpr int Side = -1; // Not used in the game
+#else
 	int Side;
+#endif
 };
 
 class ZoneProperties
@@ -224,7 +236,15 @@ public:
 	UPolys* Polys = nullptr;
 
 	Array<LightMapIndex> LightMap;
+#ifdef SURREAL_BADGE
+	// Shadow bits stay in the package file, in pages of the mip cache
+	const uint8_t* GetLightBits(uint32_t offset, uint32_t size);
+	enum { LightBitPage = 4096 };
+	uint32_t LightBitsSize = 0;
+	Array<UnrealMipmap> LightBitPages;
+#else
 	Array<uint8_t> LightBits;
+#endif
 
 	Array<BBox> Bounds;
 	Array<int32_t> LeafHulls;

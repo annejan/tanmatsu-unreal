@@ -490,11 +490,12 @@ bool VisibleMesh::DrawMeshPacked(VisibleFrame* frame, UActor* actor, UActor* lig
 		lit.resize(count);
 		litStamp.resize(count);
 	}
+	const int32_t* verts = mesh->Verts.Data();
 	for (int i = 0; i < count; i++)
 	{
-		vec3 p = mix(mesh->Verts[vertexOffsets[0] + i], mesh->Verts[vertexOffsets[1] + i], t0);
+		vec3 p = mix(UMesh::PackedVerts::Unpack(verts[vertexOffsets[0] + i]), UMesh::PackedVerts::Unpack(verts[vertexOffsets[1] + i]), t0);
 		if (t1 != 0.0f)
-			p = mix(p, mesh->Verts[vertexOffsets[2] + i], t1);
+			p = mix(p, UMesh::PackedVerts::Unpack(verts[vertexOffsets[2] + i]), t1);
 		points[i] = p;
 		normals[i] = vec3(0.0f);
 	}

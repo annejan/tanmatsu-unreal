@@ -33,7 +33,11 @@ void UModel::Load(ObjectStream* stream)
 		Points = std::move(OldFormat.Points->Vectors);
 		Nodes = std::move(OldFormat.Nodes->Nodes);
 		Zones = std::move(OldFormat.Nodes->Zones);
+#ifdef SURREAL_BADGE
+		if (Zones.size() < 64 && !Nodes.empty()) // Brush models have no nodes and no zones
+#else
 		if (Zones.size() < 64)
+#endif
 			Zones.resize(64);
 		Surfaces = std::move(OldFormat.Surfaces->Surfaces);
 		Vertices = std::move(OldFormat.Verts->Vertices);
@@ -114,7 +118,11 @@ void UModel::Load(ObjectStream* stream)
 		{
 			BspVert vert;
 			vert.Vertex = stream->ReadIndex();
+#ifdef SURREAL_BADGE
+			stream->ReadIndex();
+#else
 			vert.Side = stream->ReadIndex();
+#endif
 			Vertices.push_back(vert);
 		}
 
@@ -130,7 +138,11 @@ void UModel::Load(ObjectStream* stream)
 			zone.Visibility = stream->ReadUInt64();
 			Zones.push_back(zone);
 		}
+#ifdef SURREAL_BADGE
+		if (NumZones < 64 && !Nodes.empty())
+#else
 		if (NumZones < 64)
+#endif
 			Zones.resize(64);
 	}
 
@@ -156,8 +168,21 @@ void UModel::Load(ObjectStream* stream)
 		LightMap.push_back(entry);
 	}
 
+#ifdef SURREAL_BADGE
+	LightBitsSize = stream->ReadIndex();
+	uint32_t lightBitsOffset = stream->Tell();
+	LightBitPages.resize((LightBitsSize + LightBitPage - 1) / LightBitPage);
+	for (size_t i = 0; i < LightBitPages.size(); i++)
+	{
+		LightBitPages[i].Source = stream->GetPackage();
+		LightBitPages[i].FileOffset = lightBitsOffset + (uint32_t)i * LightBitPage;
+		LightBitPages[i].FileSize = std::min<uint32_t>(LightBitPage, LightBitsSize - (uint32_t)i * LightBitPage);
+	}
+	stream->Seek(lightBitsOffset + LightBitsSize);
+#else
 	LightBits.resize(stream->ReadIndex());
 	stream->ReadBytes(LightBits.data(), (uint32_t)LightBits.size());
+#endif
 
 	count = stream->ReadIndex();
 	Bounds.reserve(count);
@@ -304,6 +329,30 @@ void UModel::Load(ObjectStream* stream)
 	}
 }
 
+#ifdef SURREAL_BADGE
+const uint8_t* UModel::GetLightBits(uint32_t offset, uint32_t size)
+{
+	// Valid until the next call
+	static Array<uint8_t> buffer;
+	if (buffer.size() < size)
+		buffer.resize(size);
+	for (uint32_t done = 0; done < size;)
+	{
+		uint32_t pos = offset + done, page = pos / LightBitPage, start = pos % LightBitPage;
+		if (page >= LightBitPages.size())
+		{
+			memset(buffer.data() + done, 0, size - done);
+			break;
+		}
+		uint32_t n = std::min(size - done, LightBitPages[page].FileSize - std::min(start, LightBitPages[page].FileSize));
+		if (n == 0) { memset(buffer.data() + done, 0, size - done); break; }
+		memcpy(buffer.data() + done, LightBitPages[page].Pixels() + start, n);
+		done += n;
+	}
+	return buffer.data();
+}
+#endif
+
 void UModel::Save(PackageStreamWriter* stream)
 {
 	UPrimitive::Save(stream);
@@ -407,8 +456,12 @@ void UModel::Save(PackageStreamWriter* stream)
 		stream->WriteInt32(entry.LightActors);
 	}
 
+#ifdef SURREAL_BADGE
+	Exception::Throw("The badge build does not write light maps");
+#else
 	stream->WriteIndex((int)LightBits.size());
 	stream->WriteBytes(LightBits.data(), (uint32_t)LightBits.size());
+#endif
 
 	stream->WriteIndex((int)Bounds.size());
 	for (const BBox& boundingBox : Bounds)

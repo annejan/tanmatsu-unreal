@@ -12,7 +12,11 @@ void UVerts::Load(ObjectStream* stream)
 	{
 		BspVert vert;
 		vert.Vertex = stream->ReadIndex();
+#ifdef SURREAL_BADGE
+		stream->ReadIndex();
+#else
 		vert.Side = stream->ReadIndex();
+#endif
 		Vertices.push_back(vert);
 	}
 

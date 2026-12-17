@@ -3,6 +3,7 @@
 #include <vector>
 #include <unordered_map>
 #include <string>
+#include <deque>
 #include <string_view>
 
 class NameString
@@ -113,7 +114,11 @@ private:
 	}
 #endif
 
+#ifdef SURREAL_BADGE
+	static std::deque<std::string> Names; // Grows without a copy
+#else
 	static Array<std::string> Names;
+#endif
 #ifndef SURREAL_BADGE
 	static std::unordered_map<std::string, int> CompareStringToIndex;
 	static std::unordered_map<std::string, std::pair<int, int>> SpellStringToIndex;

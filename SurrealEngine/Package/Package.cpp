@@ -133,6 +133,14 @@ void Package::LoadExportObject(int index)
 			Exception::Throw("Could not find the object class for " + objname.ToString());
 		}
 
+#ifdef SURREAL_BADGE
+		// A plain Brush actor is for the editor: its geometry is already in the level's BSP.
+		// Its model, polygons and properties were a fifth of the largest levels. Movers stay.
+		static const NameString brushName("Brush");
+		if (objclass->Name == brushName)
+			return;
+#endif
+
 		UObject* outer = entry->ObjOuter != 0 ? GetUObject(entry->ObjOuter) : nullptr;
 		ExportObjects[index] = NewObject(objname, objclass, ExportTable[index].ObjFlags, false);
 		ExportObjects[index]->DelayLoad.reset(new ObjectDelayLoad(this, index, objname, objclass, outer));
@@ -167,6 +175,10 @@ UObject* Package::GetUObject(int objref)
 			Packages->DelayLoadNow();
 
 		UObject* object = ExportObjects[index];
+#ifdef SURREAL_BADGE
+		if (!object)
+			return nullptr;
+#endif
 		object->package = this;
 		object->exportIndex = index;
 		return object;

@@ -36,8 +36,10 @@ void UMesh::Load(ObjectStream* stream)
 	else
 	{
 #ifdef SURREAL_BADGE
-		Verts.Data.resize(NumVerts);
-		stream->ReadBytes(Verts.Data.data(), NumVerts * 4);
+		Verts.Block.Source = stream->GetPackage();
+		Verts.Block.FileOffset = stream->Tell();
+		Verts.Block.FileSize = NumVerts * 4;
+		stream->Seek(Verts.Block.FileOffset + Verts.Block.FileSize);
 #else
 		for (int i = 0; i < NumVerts; i++)
 		{
@@ -124,11 +126,15 @@ void UMesh::Load(ObjectStream* stream)
 	uint32_t VertLinksSkipOffset = 0;
 	if (stream->GetVersion() > 61) VertLinksSkipOffset = stream->ReadUInt32();
 	int NumVertLinks = stream->ReadIndex();
+#ifdef SURREAL_BADGE
+	stream->Seek(stream->Tell() + NumVertLinks * 4); // For the editor
+#else
 	VertLinks.reserve(NumVertLinks);
 	for (int i = 0; i < NumVertLinks; i++)
 	{
 		VertLinks.push_back(stream->ReadInt32());
 	}
+#endif
 	if (stream->GetVersion() > 61 && stream->Tell() != VertLinksSkipOffset)
 		Exception::Throw("Unexpected lazy array size");
 

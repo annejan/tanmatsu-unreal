@@ -58,7 +58,11 @@ void Shadowmap::Load(UModel* model, int lightMap, int lightindex)
 #if 1
 	// Convert bits to floats that are easier to work with
 
+#ifdef SURREAL_BADGE
+	const uint8_t* bits = model->GetLightBits(lmindex.DataOffset + lightindex * pitch * height, pitch * height);
+#else
 	const uint8_t* bits = model->LightBits.data() + lmindex.DataOffset + lightindex * pitch * height;
+#endif
 	for (int y = 0; y < height; y++)
 	{
 		float* line = &tempbuf[y * width];
