@@ -1,3 +1,7 @@
 [submodule "port-kit"]
 	path = port-kit
 	url = https://github.com/annejan/tanmatsu-port-kit
+[submodule "SurrealEngine"]
+	path = SurrealEngine
+	url = https://github.com/annejan/tanmatsu-unreal
+	branch = surrealengine

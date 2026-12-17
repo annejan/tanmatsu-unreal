@@ -7,7 +7,10 @@
 - 2026-12-17: "yes when badge is free" and "test on .. I'm in bed" to: a test
   build that only flies through DmDeathFan, installed over badgelink, with the
   Unreal files it needs copied to the SD card, run with nobody at the badge.
-  Not asked: pushing, publishing.
+- 2026-12-17: a private repository (`annejan/tanmatsu-unreal`) until it
+  "works", "even just as a techdemo". Public is a new question to the human.
+  The engine is its branch `surrealengine`, a submodule here. GitHub Actions
+  is off, or upstream's workflow would build on each push.
 
 ## Decisions
 
@@ -147,8 +150,8 @@ Text 2.85 MB before linking, with 238 KB for Deus Ex and other games.
 ## Prototype results (2026-12-17, PC only, 32-bit x86)
 
 The human said yes to the PC prototype. Not asked yet: badge work, pushing,
-publishing. The code is in `SurrealEngine/` (ignored here), a local clone with
-branch `tanmatsu` from 9eca164. Upstream refuses code made with an LLM: never
+publishing. The code is in `SurrealEngine/` (now a submodule), a clone with
+local branch `tanmatsu` from 9eca164. Upstream refuses code made with an LLM: never
 send it there.
 
 Gate: NyLeve under 28 MB in a 32-bit build. **Passed: peak 18.8 MB.**
