@@ -41,16 +41,31 @@ TextureInfo LightSystem::GetLevelFogmap(BspSurface& surface, UZoneInfo* zoneActo
 	mapCoords.XAxis = model->Vectors[surface.vTextureU];
 	mapCoords.YAxis = model->Vectors[surface.vTextureV];
 	mapCoords.ZAxis = model->Vectors[surface.vNormal];
-	return GetFogmap(model, surface.LightMap, mapCoords, zoneActor);
+	return GetFogmap(model, surface.LightMap, mapCoords, zoneActor, surface.Center, surface.Radius);
 }
 
-TextureInfo LightSystem::GetFogmap(UModel* model, int lightmapIndex, const Coords& coords, UZoneInfo* zoneActor)
+TextureInfo LightSystem::GetFogmap(UModel* model, int lightmapIndex, const Coords& coords, UZoneInfo* zoneActor, const vec3& center, float radius)
 {
 #ifdef NOFOG
 	return {};
 #else
 	if (!zoneActor || !zoneActor->bFogZone() || lightmapIndex < 0)
 		return {};
+
+#ifdef SURREAL_BADGE
+	// Only the fog between the camera and the surface. Most surfaces have none, and then no fog map.
+	FogBallsInFront.clear();
+	for (UActor* light : FogBalls)
+	{
+		if (light->FogInfo.brightness < 0.0f)
+			FogmapBuilder::UpdateFogInfo(light);
+		if (light->FogInfo.brightness > 0.0f && light->FogInfo.radius > 0.0001f &&
+			(radius < 0.0f || IsFogballBetweenCameraAndMesh(engine->CameraLocation, center, radius, light->FogInfo.location, light->FogInfo.radius)))
+			FogBallsInFront.push_back(light);
+	}
+	if (FogBallsInFront.empty())
+		return {};
+#endif
 
 	uint32_t ambientID = (((uint32_t)zoneActor->AmbientHue()) << 16) | (((uint32_t)zoneActor->AmbientSaturation()) << 8) | (uint32_t)zoneActor->AmbientBrightness();
 	uint64_t cacheID = (((uint64_t)model->LightMap[lightmapIndex].LMCacheID) << 32) | (((uint64_t)ambientID) << 8) | 2;
@@ -119,7 +134,11 @@ void LightSystem::UpdateFogmapTexture(uint32_t* dest, UModel* model, const Coord
 	FogmapBuilder builder;
 	builder.Setup(model, mapCoords, lightMap, zoneActor);
 
+#ifdef SURREAL_BADGE
+	for (UActor* light : FogBallsInFront)
+#else
 	for (UActor* light : FogBalls)
+#endif
 	{
 		builder.AddLight(light, engine->CameraLocation);
 	}

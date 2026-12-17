@@ -183,6 +183,8 @@ public:
 	int NumFogBalls = 0;
 };
 
+bool IsFogballBetweenCameraAndMesh(vec3 cameraPos, vec3 meshCenter, float meshRadius, vec3 fogballCenter, float fogballRadius);
+
 class LightSystem
 {
 public:
@@ -208,7 +210,7 @@ public:
 
 private:
 	TextureInfo GetLightmap(UModel* model, int lightmapIndex, const Coords& coords, UZoneInfo* zoneActor, const vec3& worldLocation, float radius, UMover* mover, bool specialLit);
-	TextureInfo GetFogmap(UModel* model, int lightmapIndex, const Coords& coords, UZoneInfo* zoneActor);
+	TextureInfo GetFogmap(UModel* model, int lightmapIndex, const Coords& coords, UZoneInfo* zoneActor, const vec3& center = vec3(0.0f), float radius = -1.0f);
 	void CheckLight(UActor* light);
 	void UpdateFogmapTexture(uint32_t* texels, UModel* model, const Coords& mapCoords, int lightMap, UZoneInfo* zoneActor);
 
@@ -216,6 +218,7 @@ private:
 
 #ifdef SURREAL_BADGE
 	void DropOldLightmaps();
+	Array<UActor*> FogBallsInFront;
 	enum { LightmapBudget = 1024 * 1024 };
 	size_t LightmapBytes = 0;
 	Array<vec3> TempStaticLight;

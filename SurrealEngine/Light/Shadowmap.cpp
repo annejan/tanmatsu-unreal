@@ -56,11 +56,36 @@ void Shadowmap::Load(UModel* model, int lightMap, int lightindex)
 	this->height = height;
 
 #if 1
-	// Convert bits to floats that are easier to work with
-
 #ifdef SURREAL_BADGE
+	// The same blur in two steps, in whole numbers: 1 2 1 along each row, then 1 2 1 over three rows, divided by 8
 	const uint8_t* bits = model->GetLightBits(lmindex.DataOffset + lightindex * pitch * height, pitch * height);
+	static std::vector<uint8_t> across;
+	if ((int)across.size() < size) across.resize(size);
+	uint8_t* row = across.data();
+	for (int y = 0; y < height; y++, bits += pitch, row += width)
+	{
+		int here = bits[0] & 1, before = here;
+		for (int x = 0; x < width; x++)
+		{
+			int next = x + 1 < width ? (bits[(x + 1) >> 3] >> ((x + 1) & 7)) & 1 : here;
+			row[x] = (uint8_t)(before + 2 * here + next);
+			before = here;
+			here = next;
+		}
+	}
+	static const float eighths[17] = { 0.0f, 0.125f, 0.25f, 0.375f, 0.5f, 0.625f, 0.75f, 0.875f, 1.0f, 1.125f, 1.25f, 1.375f, 1.5f, 1.625f, 1.75f, 1.875f, 2.0f };
+	float* out = pixels.data();
+	for (int y = 0; y < height; y++)
+	{
+		const uint8_t* middle = &across[y * width];
+		const uint8_t* above = y > 0 ? middle - width : middle;
+		const uint8_t* below = y + 1 < height ? middle + width : middle;
+		for (int x = 0; x < width; x++)
+			*out++ = eighths[above[x] + 2 * middle[x] + below[x]];
+	}
+	return;
 #else
+	// Convert bits to floats that are easier to work with
 	const uint8_t* bits = model->LightBits.data() + lmindex.DataOffset + lightindex * pitch * height;
 #endif
 	for (int y = 0; y < height; y++)

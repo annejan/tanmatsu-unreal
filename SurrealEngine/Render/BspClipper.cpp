@@ -1,5 +1,6 @@
 
 #include "Precomp.h"
+#ifndef SURREAL_BADGE // See badge/MaskClipper.cpp
 #include "BspClipper.h"
 #include "Math/bbox.h"
 
@@ -665,3 +666,5 @@ bool BspClipper::IsFrontfacing(const vec4* const* vert)
 		vert[2]->x * vert[0]->y - vert[0]->x * vert[2]->y;
 	return a <= 0.0f;
 }
+
+#endif

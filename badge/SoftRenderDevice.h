@@ -1,5 +1,6 @@
 #pragma once
 #include "RenderDevice/RenderDevice.h"
+#include "MaskClipper.h"
 #include <vector>
 
 // Software renderer for the badge: RGB565, 16-bit depth, no GPU.
@@ -14,6 +15,7 @@ public:
 	void DrawComplexSurface(SurfaceInfo& Surface, SurfaceFacet& Facet) override;
 	void DrawGouraudPolygon(TextureInfo& Info, const GouraudVertex* Pts, int NumPts, uint32_t PolyFlags) override;
 	void DrawStencilPolygon(StencilPolygonType type, const vec3* Pts, int NumPts) override;
+	void DrawPortalSpans(StencilPolygonType type, const vec4& plane, const PortalSpan* spans, int count, int depth) override;
 	void DrawTile(TextureInfo& Info, float X, float Y, float XL, float YL, float U, float V, float UL, float VL, float Z, vec4 Color, vec4 Fog, uint32_t PolyFlags) override;
 	void Draw3DLine(vec4, uint32_t, vec3, vec3) override { }
 	void Draw2DLine(vec4, uint32_t, vec3, vec3) override { }
@@ -37,7 +39,7 @@ public:
 private:
 	enum { MaxVerts = 40 };
 	enum class Blend { Opaque, Masked, Translucent, Modulated, Highlighted };
-	enum class Job { Surface, Mesh, StencilInc, StencilDec, DepthClear };
+	enum class Job { Surface, Mesh };
 
 	// Attributes in texel units: u, v, then light (surface: lightmap u, v; mesh: r, g, b) and fog.
 	struct Vert { float x, y, z; float a[9]; };
@@ -50,8 +52,29 @@ private:
 		bool Rgba = false;
 	};
 
+	// What is linear on the screen: 1/z, and each attribute over z
+	struct Linear { float At, X, Y; };
+	struct Shade
+	{
+		Job Kind = Job::Surface;
+		Blend Mode = Blend::Opaque;
+		const TextureInfo* Tex = nullptr;
+		const TextureInfo* Light = nullptr;
+		const TextureInfo* Fog = nullptr;
+		bool HasFog = false;     // Mesh
+		bool TestStencil = false;
+		int Slack = 0;           // Depth test: a surface on another one
+		int Attrs = 0;
+		Linear G[10];            // 0 is 1/z, i + 1 is attribute i over z
+	};
+
 	int Clip(Vert* v, int n, int attrs);
-	void Raster(const Vert* v, int n, int attrs, Job job, Blend blend, const TextureInfo* tex, const TextureInfo* lightmap, const TextureInfo* fogmap, bool hasFog);
+	void Raster(const Vert* v, int n, Shade& s);
+	bool SetLinear(Linear* g, const vec4& plane) const;
+	void TranslucentRow(const Shade& s, int y, int x0, int x1);
+	void Row(const Shade& s, int y, int x0, int x1);
+	template<bool WithFog> void NearestRow(const Shade& s, int y, int x0, int x1);
+	Sampler PickMip(const Shade& s, float yc, int x0, int x1) const;
 	Sampler GetMip(const TextureInfo& tex, int mip) const;
 	static void SampleLight(const TextureInfo& lm, float u, float v, float* rgba);
 	static Blend GetBlend(uint32_t polyFlags);
@@ -61,7 +84,6 @@ private:
 	std::vector<uint16_t> Depth;
 	std::vector<uint8_t> Stencil;
 	uint8_t StencilRef = 0;
-	bool StencilUsed = false;
 
 	SceneNode* Frame = nullptr;
 	mat4 ToView;

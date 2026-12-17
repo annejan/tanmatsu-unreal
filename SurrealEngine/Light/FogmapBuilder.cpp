@@ -34,7 +34,7 @@ void FogmapBuilder::Setup(UModel* model, const Coords& mapCoords, int lightMap, 
 		c = zero;
 }
 
-void FogmapBuilder::AddLight(UActor* light, vec3 view)
+void FogmapBuilder::UpdateFogInfo(UActor* light)
 {
 	if (light->FogInfo.brightness < 0.0f)
 	{
@@ -44,6 +44,11 @@ void FogmapBuilder::AddLight(UActor* light, vec3 view)
 		light->FogInfo.radius = light->WorldVolumetricRadius();
 		light->FogInfo.location = light->Location();
 	}
+}
+
+void FogmapBuilder::AddLight(UActor* light, vec3 view)
+{
+	UpdateFogInfo(light);
 
 	vec3 fogcolor = light->FogInfo.fogcolor;
 	float brightness = light->FogInfo.brightness;

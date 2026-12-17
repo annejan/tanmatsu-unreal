@@ -37,6 +37,9 @@ void VisibleFrame::Process(const vec3& location, const mat4& worldToView, const 
 	Translucents.clear();
 	Coronas.clear();
 	Portals.clear();
+#ifdef SURREAL_BADGE
+	Spans.clear();
+#endif
 
 	ProcessNode(&engine->Level->Model->Nodes[0]);
 }
@@ -208,6 +211,9 @@ void VisibleFrame::ProcessNodeSurface(BspNode* node, bool front)
 			if (zoneInfo->SkyZone())
 			{
 				Array<PortalSpan> spans = Clipper.CheckPortal(points, numverts);
+#ifdef SURREAL_BADGE
+				info.NumSpans = (int)spans.size();
+#endif
 				if (!spans.empty())
 				{
 					USkyZoneInfo* skyZone = zoneInfo->SkyZone();
@@ -238,6 +244,9 @@ void VisibleFrame::ProcessNodeSurface(BspNode* node, bool front)
 				if (warpZone)
 				{
 					Array<PortalSpan> spans = Clipper.CheckPortal(points, numverts);
+#ifdef SURREAL_BADGE
+				info.NumSpans = (int)spans.size();
+#endif
 					if (!spans.empty())
 					{
 						for (auto& p : Portals)
@@ -265,6 +274,9 @@ void VisibleFrame::ProcessNodeSurface(BspNode* node, bool front)
 				return;
 
 			Array<PortalSpan> spans = Clipper.CheckPortal(points, numverts);
+#ifdef SURREAL_BADGE
+				info.NumSpans = (int)spans.size();
+#endif
 			if (!spans.empty())
 			{
 				/*for (auto& p : Portals)
@@ -286,8 +298,15 @@ void VisibleFrame::ProcessNodeSurface(BspNode* node, bool front)
 		}
 	}
 
+#ifdef SURREAL_BADGE
+	info.FirstSpan = (int)Spans.size();
+	if (!Clipper.CheckSurface(points, numverts, (PolyFlags & PF_NoOcclude) == 0, (PolyFlags & PF_Invisible) ? nullptr : &Spans))
+		return;
+	info.NumSpans = (int)Spans.size() - info.FirstSpan;
+#else
 	if (!Clipper.CheckSurface(points, numverts, (PolyFlags & PF_NoOcclude) == 0))
 		return;
+#endif
 
 	/*if (PolyFlags & PF_Portal)
 	{
@@ -400,8 +419,16 @@ void VisibleFrame::DrawCoronas()
 void VisibleFrame::DrawOpaqueNodes()
 {
 	Device->SetSceneNode(&Frame);
+#ifdef SURREAL_BADGE
+	// First what fills its pixels, with no depth test, then what has holes (masked textures)
+	for (VisibleNode& node : OpaqueNodes)
+		if (node.FirstSpan >= 0 && (node.PolyFlags & PF_NoOcclude) == 0) node.Draw(this);
+	for (VisibleNode& node : OpaqueNodes)
+		if (node.FirstSpan < 0 || (node.PolyFlags & PF_NoOcclude) != 0) node.Draw(this);
+#else
 	for (VisibleNode& node : OpaqueNodes)
 		node.Draw(this);
+#endif
 }
 
 void VisibleFrame::DrawOpaqueActors()
@@ -430,8 +457,10 @@ void VisibleFrame::DrawPortals()
 		Device->SetStencilRef(PortalDepth + 1);
 		portal.DrawStencil(this, StencilPolygonType::DepthClear);
 
+#ifndef SURREAL_BADGE // Its spans stay in the order of the nodes
 		// BspClipper requires the visible spans list to be sorted
 		std::sort(portal.Spans.begin(), portal.Spans.end(), [](const PortalSpan& a, const PortalSpan& b) { return a.y != b.y ? a.y < b.y : a.x0 < b.x0; });
+#endif
 
 		if (portal.SkyZone)
 		{

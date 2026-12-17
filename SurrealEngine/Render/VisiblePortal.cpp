@@ -8,6 +8,16 @@
 
 void VisiblePortal::DrawStencil(VisibleFrame* frame, StencilPolygonType type)
 {
+#ifdef SURREAL_BADGE
+	int first = 0; // Nodes and spans are in the same order
+	for (const VisibleNode& info : Nodes)
+	{
+		const BspNode* n = info.Node;
+		frame->Device->DrawPortalSpans(type, vec4(n->PlaneX, n->PlaneY, n->PlaneZ, n->PlaneW), Spans.data() + first, info.NumSpans, frame->PortalDepth);
+		first += info.NumSpans;
+	}
+	return;
+#endif
 	UModel* model = engine->Level->Model;
 	for (const VisibleNode& info : Nodes)
 	{

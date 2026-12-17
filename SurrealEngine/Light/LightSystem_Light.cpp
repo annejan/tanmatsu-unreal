@@ -325,7 +325,7 @@ static float LightDistanceFalloff(float distsqr)
 	return std::min((1.0f + 2.0f * v3 - 3.0f * v2) / v, 1.0f);
 }
 
-static bool IsFogballBetweenCameraAndMesh(vec3 cameraPos, vec3 meshCenter, float meshRadius, vec3 fogballCenter, float fogballRadius)
+bool IsFogballBetweenCameraAndMesh(vec3 cameraPos, vec3 meshCenter, float meshRadius, vec3 fogballCenter, float fogballRadius)
 {
 	float r = fogballRadius + meshRadius;
 	vec3 l = fogballCenter - cameraPos;

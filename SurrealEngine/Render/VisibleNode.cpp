@@ -90,6 +90,15 @@ void VisibleNode::Draw(VisibleFrame* frame)
 	facet.MapCoords.YAxis = VVec;
 	facet.Vertices = points;
 	facet.VertexCount = numverts;
+#ifdef SURREAL_BADGE
+	if (FirstSpan >= 0)
+	{
+		facet.Spans = frame->Spans.data() + FirstSpan;
+		facet.NumSpans = NumSpans;
+		facet.Nearest = (PolyFlags & PF_NoOcclude) == 0;
+		facet.Plane = vec4(Node->PlaneX, Node->PlaneY, Node->PlaneZ, Node->PlaneW);
+	}
+#endif
 
 	frame->Device->DrawComplexSurface(surfaceinfo, facet);
 	engine->render->Stats.Surfaces++;

@@ -1,4 +1,8 @@
 #pragma once
+#ifdef SURREAL_BADGE
+#include "MaskClipper.h"
+#include "Math/FrustumPlanes.h"
+#else
 
 #include "Math/vec.h"
 #include "Math/FrustumPlanes.h"
@@ -72,3 +76,5 @@ private:
 	float weightsbuffer[max_additional_vertices * 3 * 2];
 	float* weights = nullptr;
 };
+
+#endif

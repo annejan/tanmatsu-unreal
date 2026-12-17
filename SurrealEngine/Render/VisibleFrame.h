@@ -33,6 +33,9 @@ public:
 	Array<VisibleTranslucent> Translucents;
 	Array<VisibleCorona> Coronas;
 	Array<VisiblePortal> Portals;
+#ifdef SURREAL_BADGE
+	Array<PortalSpan> Spans;
+#endif
 
 private:
 	void SetupSceneFrame(const mat4& worldToView, const vec4& portalPlane);

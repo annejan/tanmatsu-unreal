@@ -13,6 +13,7 @@ class FogmapBuilder
 {
 public:
 	void Setup(UModel* model, const Coords& mapCoords, int lightMap, UZoneInfo* zoneActor);
+	static void UpdateFogInfo(UActor* light);
 	void AddLight(UActor* light, vec3 view);
 
 	int Width() const { return width; }

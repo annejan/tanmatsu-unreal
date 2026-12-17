@@ -32,7 +32,11 @@ void UWaterTexture::UpdateFrame()
 #ifdef SURREAL_BADGE
 				float xgradient = (waterline[x + 1 < width ? x + 1 : 0].Pressure - waterline[x > 0 ? x - 1 : width - 1].Pressure) * 0.5f;
 				float ygradient = (down[x].Pressure - up[x].Pressure) * 0.5f;
-				vec3 normal = normalize(vec3(-xgradient, 0.2f, -ygradient));
+				// Full white up to a slope of about 0.35: most texels need no square root
+				float slope = xgradient * xgradient + ygradient * ygradient;
+				destline[x] = slope < 0.12f ? 255 : (uint8_t)clamp(0.2f / std::sqrt(slope + 0.04f) * 255.0f + 128.0f, 0.0f, 255.0f);
+				continue;
+				vec3 normal;
 #else
 				vec3 normal = normalize(vec3(-waterline[x].XGradient, 0.2f, -waterline[x].YGradient));
 #endif

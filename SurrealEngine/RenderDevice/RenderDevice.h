@@ -41,11 +41,20 @@ struct GouraudVertex
 	vec4 Fog;
 };
 
+class PortalSpan;
+
 struct SurfaceFacet
 {
 	Coords MapCoords;
 	vec3* Vertices;
 	uint32_t VertexCount;
+#ifdef SURREAL_BADGE
+	// Where the surface is visible, behind what is nearer in the BSP
+	const PortalSpan* Spans = nullptr;
+	int NumSpans = 0;
+	bool Nearest = false; // Nothing is drawn yet on these pixels that is nearer: no depth test
+	vec4 Plane;
+#endif
 };
 
 struct TextureColor
@@ -117,6 +126,9 @@ public:
 	virtual void Unlock(bool Blit) = 0;
 	virtual void DrawComplexSurface(SurfaceInfo& Surface, SurfaceFacet& Facet) = 0;
 	virtual void DrawGouraudPolygon(TextureInfo& Info, const GouraudVertex* Pts, int NumPts, uint32_t PolyFlags) = 0;
+#ifdef SURREAL_BADGE
+	virtual void DrawPortalSpans(StencilPolygonType type, const vec4& plane, const PortalSpan* spans, int count, int depth) = 0;
+#endif
 	virtual void DrawStencilPolygon(StencilPolygonType type, const vec3* Pts, int NumPts) = 0;
 	virtual void DrawTile(TextureInfo& Info, float X, float Y, float XL, float YL, float U, float V, float UL, float VL, float Z, vec4 Color, vec4 Fog, uint32_t PolyFlags) = 0;
 	virtual void Draw3DLine(vec4 Color, uint32_t LineFlags, vec3 P1, vec3 P2) = 0;
