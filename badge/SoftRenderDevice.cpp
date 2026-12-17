@@ -2,6 +2,7 @@
 #include "SoftRenderDevice.h"
 #include "GameWindow.h"
 #include "MipCache.h"
+#include "BadgeStats.h"
 #include "Packages/Engine/Resources/Level/UModel.h"
 #include <cmath>
 #include <cstdio>
@@ -15,6 +16,19 @@ static inline uint16_t pack565(int r, int g, int b) { return (uint16_t)(((r >> 3
 
 // 1/z as 16 bits: 65535 at z = 1. Larger is nearer.
 static const float DepthScale = 65535.0f;
+
+#ifdef ESP_PLATFORM
+// Adds the time of a block to the pixel work. On the PC a reading is a system call: not there.
+struct TimeRaster
+{
+	long long& Sum; long long Start = BadgeInstructions();
+	TimeRaster(long long& sum) : Sum(sum) { }
+	~TimeRaster() { Sum += BadgeInstructions() - Start; }
+};
+#define TIME_RASTER TimeRaster timeRaster(Count.RasterTime)
+#else
+#define TIME_RASTER
+#endif
 
 SoftRenderDevice::SoftRenderDevice(Widget* viewport) { Viewport = viewport; }
 
@@ -148,6 +162,7 @@ void SoftRenderDevice::SampleLight(const TextureInfo& lm, float u, float v, floa
 
 void SoftRenderDevice::Raster(const Vert* v, int n, int attrs, Job job, Blend blend, const TextureInfo* tex, const TextureInfo* lightmap, const TextureInfo* fogmap, bool hasFog)
 {
+	TIME_RASTER;
 	float sx[MaxVerts], sy[MaxVerts], iz[MaxVerts];
 	float ymin = 1e9f, ymax = -1e9f;
 	for (int i = 0; i < n; i++)
@@ -365,6 +380,7 @@ void SoftRenderDevice::DrawStencilPolygon(StencilPolygonType type, const vec3* p
 
 void SoftRenderDevice::DrawTile(TextureInfo& t, float X, float Y, float XL, float YL, float U, float V, float UL, float VL, float, vec4 col, vec4, uint32_t flags)
 {
+	TIME_RASTER;
 	Count.Tiles++;
 	if (t.NumMips == 0 || !Frame || XL <= 0 || YL <= 0) return;
 	Sampler s = GetMip(t, 0);

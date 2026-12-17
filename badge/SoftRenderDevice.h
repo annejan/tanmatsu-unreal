@@ -31,7 +31,8 @@ public:
 
 	bool SavePPM(const char* filename) const;
 
-	struct { long Surfaces = 0, MeshPolys = 0, Tiles = 0, Pixels = 0; } Count;
+	struct { long Surfaces = 0, MeshPolys = 0, Tiles = 0, Pixels = 0; long long RasterTime = 0; } Count; // RasterTime: see BadgeInstructions()
+	const uint16_t* Pixels() const { return Color.empty() ? nullptr : Color.data(); }
 
 private:
 	enum { MaxVerts = 40 };

@@ -3,6 +3,7 @@
 #include "Utils/File.h"
 #include "Utils/UTF16.h"
 #include "Utils/StrTools.h"
+#include "Utils/AlignedAlloc.h"
 #ifdef WIN32
 #include <Windows.h>
 #include <Shlwapi.h>
@@ -14,6 +15,7 @@
 #include <sys/types.h>
 #include <sys/stat.h>
 #include <dirent.h>
+#include <fcntl.h>
 #include <cstdio>
 #include <unistd.h>
 #ifdef __HAIKU__
@@ -215,8 +217,82 @@ std::shared_ptr<File> File::create_always(const std::string &filename)
 	return std::make_shared<FileImpl>(handle);
 }
 
+#ifdef SURREAL_BADGE
+// Packages are read byte by byte, with many seeks. The card is fast only in pieces of many whole
+// sectors to an aligned address: one buffer for each file, and a seek inside it costs nothing.
+class BufferedFile : public File
+{
+public:
+	enum { BufferSize = 16 * 1024, Sector = 512, Alignment = 128 };
+
+	BufferedFile(int fd) : fd(fd)
+	{
+		length = ::lseek(fd, 0, SEEK_END);
+		buffer = (uint8_t*)AlignedAlloc(Alignment, BufferSize);
+		if (!buffer)
+		{
+			::close(fd);
+			throw std::bad_alloc();
+		}
+	}
+	~BufferedFile() { ::close(fd); AlignedFree(buffer); }
+
+	int64_t size() override { return length; }
+	uint64_t tell() override { return pos; }
+	void write(const void*, size_t) override { Exception::Throw("File is open for reading"); }
+
+	void seek(int64_t offset, SeekPoint origin) override
+	{
+		if (origin == SeekPoint::current) offset += pos;
+		else if (origin == SeekPoint::end) offset += length;
+		if (offset < 0) Exception::Throw("seek failed");
+		pos = offset;
+	}
+
+	void read(void* data, size_t size) override
+	{
+		uint8_t* dest = (uint8_t*)data;
+		while (size > 0)
+		{
+			if (pos < start || pos >= start + filled)
+				Fill();
+			size_t n = std::min<size_t>(size, (size_t)(start + filled - pos));
+			memcpy(dest, buffer + (size_t)(pos - start), n);
+			dest += n; pos += n; size -= n;
+		}
+	}
+
+private:
+	void Fill()
+	{
+		int64_t first = pos & ~(int64_t)(Sector - 1);
+		filled = 0;
+		if (pos >= length || ::lseek(fd, (off_t)first, SEEK_SET) < 0)
+			Exception::Throw("read failed");
+		start = first;
+		size_t want = (size_t)std::min<int64_t>(BufferSize, length - first);
+		while (filled < (int64_t)want)
+		{
+			auto n = ::read(fd, buffer + filled, want - (size_t)filled);
+			if (n <= 0) { filled = 0; Exception::Throw("read failed"); }
+			filled += n;
+		}
+	}
+
+	int fd;
+	uint8_t* buffer = nullptr;
+	int64_t pos = 0, length = 0, start = 0, filled = 0;
+};
+#endif
+
 std::shared_ptr<File> File::open_existing(const std::string &filename)
 {
+#ifdef SURREAL_BADGE
+	int fd = ::open(filename.c_str(), O_RDONLY);
+	if (fd < 0)
+		Exception::Throw("Could not open " + filename);
+	return std::make_shared<BufferedFile>(fd);
+#endif
 	FILE* handle = fopen(filename.c_str(), "rb");
 	if (handle == nullptr)
 		Exception::Throw("Could not open " + filename);
@@ -430,6 +506,8 @@ std::string OS::executable_path()
 	}
 
 	return std::string(exePath);
+#elif defined(ESP_PLATFORM)
+	return "/sd/unreal"; // No program file to ask
 #else
 	#ifndef PROC_EXE_PATH
 	#define PROC_EXE_PATH "/proc/self/exe"

@@ -17,7 +17,9 @@ typedef unsigned long in_addr_t;
 #include <arpa/inet.h>
 #include <netdb.h>
 #include <unistd.h>
-static int closesocket(int fd) { return close(fd); }
+static int ue_closesocket(int fd) { return close(fd); }
+#undef closesocket
+#define closesocket ue_closesocket
 #endif
 
 UUdpLink::UUdpLink(NameString name, UClass* base, ObjectFlags flags) : UInternetLink(name, base, flags)

@@ -1,6 +1,9 @@
 #pragma once
 
 #include <cstdlib>
+#ifdef ESP_PLATFORM
+#include "esp_heap_caps.h"
+#endif
 
 inline void* AlignedAlloc(std::size_t alignment, std::size_t size)
 {
@@ -14,7 +17,13 @@ inline void* AlignedAlloc(std::size_t alignment, std::size_t size)
 	const std::size_t remainder = size % alignment;
 	if (remainder != 0)
 		size += alignment - remainder;
+#ifdef ESP_PLATFORM
+	if (alignment <= 4) // What malloc gives
+		return std::malloc(size);
+	return heap_caps_aligned_alloc(alignment, size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+#else
 	return std::aligned_alloc(alignment, size);
+#endif
 #endif
 }
 
