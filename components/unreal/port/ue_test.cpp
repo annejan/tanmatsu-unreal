@@ -2,9 +2,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // The speed test: what badge/Main.cpp does on a PC, with times in place of
-// instruction counts. The camera stands on path nodes all over the level and
-// turns a full circle on each, 15 degrees a frame, as a player would look
-// around. Each frame's times go to frames.csv at the end.
+// instruction counts. On the map "Unreal" it is the game's own intro, the
+// flight round the castle: one loop, 52 seconds at any speed, so the number of
+// frames is the score. On other maps the camera stands on path nodes all over
+// the level and turns a full circle on each, 15 degrees a frame, as a player
+// would look around. Each frame's times go to frames.csv at the end.
 #include "Precomp.h"
 #include "Engine.h"
 #include "GameFolder.h"
@@ -41,6 +43,7 @@ namespace
 	uint16_t* Pictures[2];
 	int NextPicture;
 	int ScriptErrors;
+	bool Flyby, FlybyDone;
 }
 
 long long BadgeInstructions() { return esp_timer_get_time(); } // Microseconds here
@@ -56,6 +59,7 @@ void BadgeHeap(const char* where)
 
 void BadgeCamera()
 {
+	if (Flyby) return; // The level moves the camera
 	static std::vector<vec3> spots;
 	if (spots.empty())
 		for (UActor* a : engine->Level->Actors)
@@ -103,7 +107,8 @@ bool BadgeFrame(long long tick, long long draw)
 	ue_frames = ue_frames + 1;
 	tpk_crashlog_progress();
 	if (ue_frames % 16 == 0) vTaskDelay(1); // The idle task of this core
-	return ue_frames < TurnFrames * Stops && esp_timer_get_time() < EndUs;
+	if (Flyby) FlybyDone = BadgeFlybyDone();
+	return !(Flyby ? FlybyDone : ue_frames >= TurnFrames * Stops) && esp_timer_get_time() < EndUs;
 }
 
 static uint32_t Percentile(std::vector<uint32_t>& v, int p) { return v.empty() ? 0 : v[std::min(v.size() - 1, v.size() * p / 100)]; }
@@ -121,8 +126,8 @@ static void Report()
 	}
 	std::sort(all.begin(), all.end());
 	if (n > 1)
-		tpk_sdlog_printf("UE result: %d frames, %d of %d stops; average frame %.1f ms: tick %.1f ms, draw %.1f ms of which raster %.1f ms and card %.1f ms, present %.1f ms, %u pixels; frame p10 %.1f p50 %.1f p90 %.1f worst %.1f ms\n",
-			n, n / TurnFrames, Stops, wall / 1e3 / (n - 1), tick / 1e3 / n, draw / 1e3 / n, raster / 1e3 / n, load / 1e3 / n, present / 1e3 / n, (unsigned)(pixels / n),
+		tpk_sdlog_printf("UE result: %s, %d frames, %.2f frames a second; average frame %.1f ms: tick %.1f ms, draw %.1f ms of which raster %.1f ms and card %.1f ms, present %.1f ms, %u pixels; frame p10 %.1f p50 %.1f p90 %.1f worst %.1f ms\n",
+			Flyby ? FlybyDone ? "castle flyby complete" : "castle flyby cut short" : n == TurnFrames * Stops ? "tour complete" : "tour cut short", n, (n - 1) * 1e6 / wall, wall / 1e3 / (n - 1), tick / 1e3 / n, draw / 1e3 / n, raster / 1e3 / n, load / 1e3 / n, present / 1e3 / n, (unsigned)(pixels / n),
 			Percentile(all, 10) / 1e3, Percentile(all, 50) / 1e3, Percentile(all, 90) / 1e3, all.back() / 1e3);
 	if (FILE* f = fopen((Folder + "/frames.csv").c_str(), "w"))
 	{
@@ -139,6 +144,7 @@ static void Report()
 extern "C" int ue_speed_test(const char* folder, const char* map, int seconds)
 {
 	Folder = folder;
+	Flyby = strcasecmp(map, "Unreal") == 0;
 	SecondsUs = (int64_t)seconds * 1000000;
 	Times = (FrameTime*)heap_caps_calloc(MaxFrames, sizeof(FrameTime), MALLOC_CAP_SPIRAM);
 	for (uint16_t*& p : Pictures) p = tpk_display_alloc_buffer(400, 240);

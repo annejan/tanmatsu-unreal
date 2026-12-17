@@ -36,8 +36,8 @@ static char const TAG[] = "unreal";
 #define ENGINE_STACK (512 * 1024)
 #define LOAD_SECONDS 240  // the longest start and load before we give up
 
-static char map[64]  = "DmDeathFan";
-static int  seconds  = 120;  // the tour of 384 frames ends the test sooner
+static char map[64]  = "Unreal";  // the castle flyby
+static int  seconds  = 120;  // one flyby is 52 s, a tour of other maps 384 frames
 static bool profiling;
 volatile bool ue_leaving;
 
