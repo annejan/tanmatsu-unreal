@@ -89,6 +89,10 @@ TextureInfo LightSystem::GetLightmap(UModel* model, int lightmapIndex, const Coo
 	if (lightmapIndex < 0)
 		return {};
 
+#ifdef SURREAL_BADGE
+	engine->render->Device->FinishLast();
+#endif
+
 	LightMapIndex& lmindex = model->LightMap[lightmapIndex];
 
 	uint32_t ambientID = (((uint32_t)zoneActor->AmbientHue()) << 16) | (((uint32_t)zoneActor->AmbientSaturation()) << 8) | (uint32_t)zoneActor->AmbientBrightness();

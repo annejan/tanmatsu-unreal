@@ -42,18 +42,11 @@ bool SoftRenderDevice::SupportsTextureFormat(TextureFormat f) { return f == Text
 
 void SoftRenderDevice::Lock(vec4 scale, vec4 fog, vec4 clear, uint8_t*, int*)
 {
-	if (!Queue) Queue = std::make_unique<DrawQueue>(256 * 1024, [this](const DrawQueue::Command& c) { Run(c); }, SecondCore);
-	Queue->Finish();
-	Count.WaitTime = Queue->WaitTime; Queue->WaitTime = 0;
-	Count.LoadTime = MipCache::LoadTime; MipCache::LoadTime = 0;
-	Count.Loads = MipCache::Loads; MipCache::Loads = 0;
-	Count.BytesRead = MipCache::BytesRead; MipCache::BytesRead = 0;
-	Last = Count;
-	Count = {};
-	MipCache::NextFrame();
+	if (!Queue) Queue = std::make_unique<DrawQueue>(1024 * 1024, [this](const DrawQueue::Command& c) { Run(c); }, SecondCore);
 	int w = Viewport->GetNativePixelWidth(), h = Viewport->GetNativePixelHeight();
 	if (w != Width || h != Height)
 	{
+		Queue->Finish();
 		Width = w; Height = h;
 		if (!Present) Buffer.assign((size_t)w * h, 0);
 		Color = Present ? Present(nullptr) : Buffer.data();
@@ -64,10 +57,25 @@ void SoftRenderDevice::Lock(vec4 scale, vec4 fog, vec4 clear, uint8_t*, int*)
 	FlashFog = fog;
 	Reserve<ClearCommand>(Draw::Clear)->Color = pack565(clampi((int)(clear.x * 255), 0, 255), clampi((int)(clear.y * 255), 0, 255), clampi((int)(clear.z * 255), 0, 255));
 	Queue->Commit();
+	LastPending = true;
+}
+
+void SoftRenderDevice::FinishLast()
+{
+	if (!LastPending) return;
+	LastPending = false;
+	Queue->Finish();
+	Last = Complete.Count;
+	Last.WaitTime = Queue->WaitTime; Queue->WaitTime = 0;
+	Last.LoadTime = MipCache::LoadTime; MipCache::LoadTime = 0;
+	Last.Loads = MipCache::Loads; MipCache::Loads = 0;
+	Last.BytesRead = MipCache::BytesRead; MipCache::BytesRead = 0;
+	MipCache::NextFrame();
 }
 
 void SoftRenderDevice::Unlock(bool)
 {
+	FinishLast();
 	Reserve<DrawQueue::Command>(Draw::Present);
 	Queue->Commit();
 }
@@ -200,7 +208,8 @@ void SoftRenderDevice::Run(const DrawQueue::Command& c)
 	case Draw::Tile: DoTile(static_cast<const TileCommand&>(c)); break;
 	case Draw::EndFlash: DoFlash(static_cast<const FlashCommand&>(c)); break;
 	case Draw::Present:
-		Complete = Color;
+		Complete = { Color, Count };
+		Count = {};
 		if (Present) Color = Present(Color);
 		break;
 	}
@@ -910,13 +919,13 @@ void SoftRenderDevice::DoFlash(const FlashCommand& flash)
 bool SoftRenderDevice::SavePPM(const char* filename)
 {
 	Finish();
-	if (!Complete) return false;
+	if (!Complete.Picture) return false;
 	FILE* f = fopen(filename, "wb");
 	if (!f) return false;
 	fprintf(f, "P6\n%d %d\n255\n", Width, Height);
 	for (size_t i = 0; i < (size_t)Width * Height; i++)
 	{
-		const uint16_t c = Complete[i];
+		const uint16_t c = Complete.Picture[i];
 		uint8_t p[3] = { (uint8_t)((c >> 8) & 0xf8), (uint8_t)((c >> 3) & 0xfc), (uint8_t)((c << 3) & 0xf8) };
 		fwrite(p, 1, 3, f);
 	}

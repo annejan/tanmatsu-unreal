@@ -8,6 +8,7 @@
 #include "Packages/Engine/Resources/Level/UModel.h"
 #include "Packages/Engine/Resources/Level/UPolys.h"
 #include "Engine.h"
+#include "Render/RenderSubsystem.h"
 #include "Math/hsb.h"
 
 #ifndef NOSSE
@@ -65,6 +66,7 @@ TextureInfo LightSystem::GetFogmap(UModel* model, int lightmapIndex, const Coord
 	}
 	if (FogBallsInFront.empty())
 		return {};
+	engine->render->Device->FinishLast();
 #endif
 
 	uint32_t ambientID = (((uint32_t)zoneActor->AmbientHue()) << 16) | (((uint32_t)zoneActor->AmbientSaturation()) << 8) | (uint32_t)zoneActor->AmbientBrightness();

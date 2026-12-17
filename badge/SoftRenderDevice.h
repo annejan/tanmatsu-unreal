@@ -6,7 +6,8 @@
 #include <vector>
 
 // Software renderer for the badge: RGB565, 16-bit depth, no GPU. The calls of the engine are copied into a queue
-// and drawn on the second core, which goes on after Unlock, while the engine does its next tick. Finish waits for it.
+// and drawn on the second core, which goes on after Unlock, while the engine does its next tick
+// and works out what is visible. FinishLast waits for it.
 class SoftRenderDevice : public RenderDevice
 {
 public:
@@ -14,6 +15,7 @@ public:
 	~SoftRenderDevice() { Queue.reset(); } // The last picture may still be drawn: before the buffers go
 
 	void Flush(bool AllowPrecache) override { Finish(); }
+	void FinishLast() override;
 	void Finish() { if (Queue) Queue->Finish(); }
 	void Lock(vec4 FlashScale, vec4 FlashFog, vec4 ScreenClear, uint8_t* HitData, int* HitSize) override;
 	void Unlock(bool Blit) override;
@@ -125,6 +127,7 @@ private:
 	static Blend GetBlend(uint32_t polyFlags);
 
 	std::unique_ptr<DrawQueue> Queue;
+	bool LastPending = false;
 	vec4 FlashScale, FlashFog;
 
 	// What follows belongs to the second core between Lock and Unlock
@@ -132,7 +135,7 @@ private:
 	Counts Count;
 	std::vector<uint16_t> Buffer; // Without Present
 	uint16_t* Color = nullptr;
-	uint16_t* Complete = nullptr;
+	struct { uint16_t* Picture = nullptr; Counts Count; } Complete;
 	std::vector<uint16_t> Depth;
 	std::vector<uint8_t> Stencil;
 	uint8_t StencilRef = 0;
