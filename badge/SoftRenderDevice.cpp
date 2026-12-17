@@ -502,11 +502,9 @@ template<bool Blended, int Maps> void SoftRenderDevice::DrawSpans(const Shade& s
 	alignas(16) int16_t grid[2][GridWidth][8];
 	int16_t gridLine[2][GridWidth]; // Which line it is, or -1
 	int gridShift = -1;
-	auto corner = [&](int line, int column) -> const int16_t*
+	auto light = [&](int line, int column) __attribute__((noinline))
 	{
-		int16_t* const c = grid[line & 1][column];
-		if (gridLine[line & 1][column] != line)
-		{
+			int16_t* const c = grid[line & 1][column];
 			gridLine[line & 1][column] = line;
 			const float x = column * 16 + 0.5f, y = (line << gridShift) + 0.5f;
 			float value[Attrs];
@@ -515,8 +513,6 @@ template<bool Blended, int Maps> void SoftRenderDevice::DrawSpans(const Shade& s
 			point(value, p);
 			c[0] = (p.R >> 3) + 16; c[1] = (p.G >> 3) + 16; c[2] = (p.B >> 3) + 16; c[3] = 0;
 			if (WithFog) { c[4] = (p.FogR >> 3) + 16; c[5] = (p.FogG >> 3) + 16; c[6] = (p.FogB >> 3) + 16; c[7] = 0; }
-		}
-		return c;
 	};
 	PieceTexture t = {};
 	int mipY = -1000, mipX = 0;
@@ -550,8 +546,7 @@ template<bool Blended, int Maps> void SoftRenderDevice::DrawSpans(const Shade& s
 		Count.Pixels += left;
 
 		const float yc = y + 0.5f;
-		float value[Attrs], start[Attrs];
-		for (int i = 0; i < Attrs; i++) start[i] = g[i].At + g[i].Y * yc + g[i].X * 0.5f;
+		float value[Attrs];
 		uint16_t* color = &Color[(size_t)y * Width];
 		uint16_t* zb = &Depth[(size_t)y * Width];
 		int x = x0;
@@ -562,49 +557,68 @@ template<bool Blended, int Maps> void SoftRenderDevice::DrawSpans(const Shade& s
 			int at = x0 & ~15;
 			const int end = span->x1, line = y >> gridShift;
 			const float stepZ = g[0].X * 16.0f, stepU = g[1].X * 16.0f, stepV = g[2].X * 16.0f;
-			float here = start[0] + g[0].X * at, u = start[1] + g[1].X * at, v = start[2] + g[2].X * at;
-			const float least = std::max(std::fabs(g[0].Y) * (2 << gridShift), 1e-5f);
+			const float xc = at + 0.5f;
+			float here = g[0].At + g[0].Y * yc + g[0].X * xc, u = g[1].At + g[1].Y * yc + g[1].X * xc, v = g[2].At + g[2].Y * yc + g[2].X * xc;
+			// Not near the horizon, where 1/z falls to less than 0.4 of it in a piece, nor nearer than 1 unit
+			const float least = std::max(std::max(std::fabs(g[0].Y) * (2 << gridShift), std::fabs(stepZ) * 0.67f), 1e-5f);
+			const float last = here + g[0].X * ((end - at + 15) & ~15);
+			const bool safe = std::min(here, last) >= least && std::max(here, last) <= 0.99f;
 			const int shift = t.UShift - 7, round = 8 << shift;
 			job.Weight = (y - (line << gridShift)) << (8 - gridShift);
-			if (here > least)
+			int lastU = 0, lastV = 0;
+			if (here >= least)
 			{
 				z = 1.0f / here;
-				a.U = wrapToInt(u * z); a.V = wrapToInt(v * z);
+				lastU = wrapToInt(u * z); lastV = wrapToInt(v * z);
 			}
-			const int16_t *above = nullptr, *below = nullptr;
+			const int column = at >> 4;
+			const int16_t *above = grid[line & 1][column], *below = grid[(line + 1) & 1][column];
+			const int16_t *aboveLine = &gridLine[line & 1][column], *belowLine = &gridLine[(line + 1) & 1][column];
+			if (here >= least)
+			{
+				if (*aboveLine != line) light(line, column);
+				if (*belowLine != line + 1) light(line + 1, column);
+			}
+			int zi = (int)(here * ScaleZ) - (32768 << 8) + (Blended ? 512 : 0);
+			job.StepZ = (int16_t)dz;
 			while (at < end)
 			{
 				const float there = here + stepZ;
-				// Not near the horizon, nor nearer than 1 unit
-				const float far = std::min(here, there), near = std::max(here, there);
-				if (far < near * 0.4f || far < least || near > 0.99f) break;
+				if (!safe && (std::min(here, there) < least || std::max(here, there) > 0.99f)) break;
 				u += stepU; v += stepV;
 				z = 1.0f / there;
-				e.U = wrapToInt(u * z); e.V = wrapToInt(v * z);
-				const int du = (e.U - a.U + round) >> (shift + 4), dv = (e.V - a.V + round) >> (shift + 4);
-				if (std::abs(du) > 1000 || std::abs(dv) > 1000) break;
-				if (!above) { above = corner(line, at >> 4); below = corner(line + 1, at >> 4); }
+				const int nextU = wrapToInt(u * z), nextV = wrapToInt(v * z);
+				const int du = (nextU - lastU + round) >> (shift + 4), dv = (nextV - lastV + round) >> (shift + 4);
+				if ((unsigned)(du + 1000) > 2000 || (unsigned)(dv + 1000) > 2000) break;
 				job.Corners[0] = above;
 				job.Corners[1] = below;
-				job.Corners[2] = above = corner(line, (at >> 4) + 1);
-				job.Corners[3] = below = corner(line + 1, (at >> 4) + 1);
-				job.U = (int)((unsigned)(a.U >> shift) << 17) >> 17; job.StepU = (int16_t)du;
-				job.V = (int)((unsigned)(a.V >> shift) << 17) >> 17; job.StepV = (int16_t)dv;
-				job.Z = (int)(here * DepthScale) - 32768 + (Blended ? 2 : 0);
-				job.StepZ = (int16_t)dz;
-				const int from = std::max(x0 - at, 0), to = std::min(end - at, 16);
-				job.Masks[0] = from || to < 8 ? SimdRow::Masks[std::min(from, 7)][std::min(to, 8)] : nullptr;
-				job.Masks[1] = from > 8 || to < 16 ? SimdRow::Masks[std::max(from - 8, 0)][std::max(to - 8, 0)] : nullptr;
-				SimdRow::Draw(job, color + at, zb + at, from >> 3, (to + 7) >> 3, Blended, WithFog);
+				if (*++aboveLine != line) light(line, (at >> 4) + 1);
+				if (*++belowLine != line + 1) light(line + 1, (at >> 4) + 1);
+				job.Corners[2] = above += 8;
+				job.Corners[3] = below += 8;
+				job.U = (int)((unsigned)(lastU >> shift) << 17) >> 17; job.StepU = (int16_t)du;
+				job.V = (int)((unsigned)(lastV >> shift) << 17) >> 17; job.StepV = (int16_t)dv;
+				job.Z = (int16_t)(zi >> 8);
+				int first = 0, stop = 2;
+				job.Masks[0] = job.Masks[1] = nullptr;
+				if (at < x0 || at + 16 > end)
+				{
+					const int from = std::max(x0 - at, 0), to = std::min(end - at, 16);
+					if (from || to < 8) job.Masks[0] = SimdRow::Masks[std::min(from, 7)][std::min(to, 8)];
+					if (from > 8 || to < 16) job.Masks[1] = SimdRow::Masks[std::max(from - 8, 0)][std::max(to - 8, 0)];
+					first = from >> 3; stop = (to + 7) >> 3;
+				}
+				SimdRow::Draw(job, color + at, zb + at, first, stop, Blended, WithFog);
 				at += 16;
 				here = there;
-				a = e;
+				zi += dz * 16;
+				lastU = nextU; lastV = nextV;
 			}
 			if (at >= end) continue;
 			x = std::max(at, x0);
 			left = end - x;
 		}
-		for (int i = 0; i < Attrs; i++) value[i] = start[i] + g[i].X * x;
+		for (int i = 0; i < Attrs; i++) value[i] = g[i].At + g[i].Y * yc + g[i].X * (x + 0.5f);
 		color += x;
 		zb += x;
 		point(value, a);
