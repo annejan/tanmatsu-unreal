@@ -1,3 +1,8 @@
+> **This is an altered version of [SurrealEngine](https://github.com/dpjudas/SurrealEngine), not the original.**
+> It is the engine of [Unreal for Tanmatsu](https://github.com/annejan/tanmatsu-unreal), changed for a badge without a GPU.
+> The changes were made with an LLM. SurrealEngine does not accept such code: do not send it there, and do not report
+> problems of this version there.
+
 ![SEBANNER](Resources/surreal-engine-banner.png)
 
 # Welcome to Surreal Engine!
