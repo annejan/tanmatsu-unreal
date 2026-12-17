@@ -20,8 +20,13 @@ void FogmapBuilder::Setup(UModel* model, const Coords& mapCoords, int lightMap, 
 	// Stop allocations over time by building up a reserve
 
 	size_t size = (size_t)width * height;
+#ifdef SURREAL_BADGE
+	if (rows.size() < (size_t)height)
+		rows.resize(height);
+#else
 	if (points.size() < size)
 		points.resize(size);
+#endif
 	if (fogcolors.size() < size)
 		fogcolors.resize(size);
 
@@ -29,9 +34,7 @@ void FogmapBuilder::Setup(UModel* model, const Coords& mapCoords, int lightMap, 
 
 	// Initialize fogmap with full transparency
 
-	vec4 zero(0.0f);
-	for (vec4& c : fogcolors)
-		c = zero;
+	std::fill(fogcolors.begin(), fogcolors.begin() + size, vec4(0.0f));
 }
 
 void FogmapBuilder::UpdateFogInfo(UActor* light)
@@ -56,6 +59,39 @@ void FogmapBuilder::AddLight(UActor* light, vec3 view)
 	float fog = light->FogInfo.fog;
 	float radius = light->FogInfo.radius;
 	vec3 lightpos = light->FogInfo.location;
+
+#ifdef SURREAL_BADGE
+	// The sums of SphereDensity, with the square roots and divisions only for rays that meet the sphere
+	const vec3 rc = (view - lightpos) * (1.0f / radius);
+	const float c = dot(rc, rc) - 1.0f;
+	const float scale = 3.0f / 4.0f * 4.0f * brightness;
+	for (int y = 0; y < height; y++)
+	{
+		vec3 ray = rows[y].Start - view;
+		const vec3 step = rows[y].Step;
+		float along = dot(ray, rc);
+		const float alongStep = dot(step, rc);
+		vec4* dest = fogcolors.data() + (size_t)y * width;
+		for (vec4* end = dest + width; dest != end; dest++, ray += step, along += alongStep)
+		{
+			const float depth2 = dot(ray, ray);
+			if (along * along < c * depth2 || (c > 0.0f && along > 0.0f)) continue; // Beside the sphere, or the sphere is behind the camera
+			const float depth = std::sqrt(depth2), b = along / depth;
+			const float h = std::sqrt(std::max(b * b - c, 0.0f));
+			const float t1 = std::max(-b - h, 0.0f), t2 = std::min(-b + h, depth / radius);
+			if (t2 <= t1) continue;
+			const float i1 = t1 * (c + t1 * (b + t1 * (1.0f / 3.0f))), i2 = t2 * (c + t2 * (b + t2 * (1.0f / 3.0f)));
+			const float fogamount = std::min((i1 - i2) * scale, 1.0f);
+			const float alpha = std::min(fogamount * fog * 2.0f, 1.0f);
+			const float invalpha = 1.0f - alpha;
+			dest->r = std::min(fogcolor.r * fogamount + dest->r * invalpha, 1.0f);
+			dest->g = std::min(fogcolor.g * fogamount + dest->g * invalpha, 1.0f);
+			dest->b = std::min(fogcolor.b * fogamount + dest->b * invalpha, 1.0f);
+			dest->a = std::min(dest->a + alpha, 1.0f);
+		}
+	}
+	return;
+#endif
 
 	size_t size = (size_t)width * height;
 	const vec3* locations = WorldLocations();
@@ -183,6 +219,11 @@ void FogmapBuilder::CalcWorldLocations(Coords MapCoords, const LightMapIndex& lm
 			std::swap(p0, p1);
 		}
 
+#ifdef SURREAL_BADGE
+		const float across = 1.0f / (x1 - x0);
+		rows[y] = { mix(p0, p1, (0.5f - x0) * across), (p1 - p0) * across };
+		continue;
+#endif
 		vec3* dest = &points[y * width];
 		for (int i = 0; i < width; i++)
 		{

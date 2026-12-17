@@ -141,6 +141,15 @@ void UTexture::Update(float elapsed)
 	Accumulator() += elapsed;
 
 	float animationSpeed = 1.0f / maxFrameRate;
+#ifdef SURREAL_BADGE
+	// At most one step a frame, as the original engine does when frames are slow
+	if (Accumulator() > animationSpeed)
+	{
+		UpdateFrame();
+		Accumulator() = std::min(Accumulator() - animationSpeed, animationSpeed);
+	}
+	return;
+#endif
 	for (int iteration = 0; Accumulator() > animationSpeed; iteration++)
 	{
 		UpdateFrame();

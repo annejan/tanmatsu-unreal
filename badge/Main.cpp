@@ -64,22 +64,25 @@ bool BadgeFrame(long long tick, long long draw)
 {
 	static long long t, d;
 	t += tick; d += draw;
+	auto* dev = static_cast<SoftRenderDevice*>(engine->window->GetRenderDevice());
+	static SoftRenderDevice::Counts sum;
+	sum.Surfaces += dev->Last.Surfaces; sum.MeshPolys += dev->Last.MeshPolys; sum.Tiles += dev->Last.Tiles; sum.Pixels += dev->Last.Pixels;
+	sum.Loads += dev->Last.Loads; sum.BytesRead += dev->Last.BytesRead;
 	static long long worst; worst = std::max(worst, tick + draw);
 	usleep(getenv("BADGE_TOUR") ? 1000 : 20000);
 	if (++FrameNo % 30 == 0)
 	{
-		auto* dev = static_cast<SoftRenderDevice*>(engine->window->GetRenderDevice());
 		fprintf(stderr, "FRAME %d tick %.2f M draw %.2f M | per frame: surfaces %ld mesh %ld tiles %ld pixels %ld\n", FrameNo, t / 30e6, d / 30e6,
-			dev->Count.Surfaces / 30, dev->Count.MeshPolys / 30, dev->Count.Tiles / 30, dev->Count.Pixels / 30);
-		fprintf(stderr, "MIPS %.2f MB held, %ld loads, %.2f MB read\n", MipCache::Held / 1048576.0, MipCache::Loads, MipCache::BytesRead / 1048576.0);
-		MipCache::Loads = 0; MipCache::BytesRead = 0;
-		dev->Count = {};
+			sum.Surfaces / 30, sum.MeshPolys / 30, sum.Tiles / 30, sum.Pixels / 30);
+		fprintf(stderr, "MIPS %.2f MB held, %ld loads, %.2f MB read\n", MipCache::Held / 1048576.0, sum.Loads, sum.BytesRead / 1048576.0);
+		sum = {};
 		fprintf(stderr, "WORST %.2f M\n", worst / 1e6);
 		t = d = worst = 0;
 		BadgeHeap("frame");
 		if (!Prefix.empty()) dev->SavePPM((Prefix + std::to_string(FrameNo) + ".ppm").c_str());
 	}
 	if (BadgeFlybyDone()) fprintf(stderr, "FLYBY done at frame %d\n", FrameNo);
+	if (FrameNo == Frames) dev->Finish();
 	return FrameNo < Frames;
 }
 

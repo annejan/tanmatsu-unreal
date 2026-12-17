@@ -6,13 +6,14 @@
 #include <vector>
 
 // Software renderer for the badge: RGB565, 16-bit depth, no GPU. The calls of the engine are copied into a queue
-// and drawn on the second core. All is drawn when Unlock returns.
+// and drawn on the second core, which goes on after Unlock, while the engine does its next tick. Finish waits for it.
 class SoftRenderDevice : public RenderDevice
 {
 public:
 	SoftRenderDevice(Widget* viewport);
 
-	void Flush(bool AllowPrecache) override { }
+	void Flush(bool AllowPrecache) override { Finish(); }
+	void Finish() { if (Queue) Queue->Finish(); }
 	void Lock(vec4 FlashScale, vec4 FlashFog, vec4 ScreenClear, uint8_t* HitData, int* HitSize) override;
 	void Unlock(bool Blit) override;
 	void DrawComplexSurface(SurfaceInfo& Surface, SurfaceFacet& Facet) override;
@@ -34,12 +35,15 @@ public:
 	bool SupportsTextureFormat(TextureFormat Format) override;
 	void UpdateTextureRect(TextureInfo&, int, int, int, int) override { }
 
-	bool SavePPM(const char* filename) const;
+	bool SavePPM(const char* filename); // The last picture that is complete
 
-	struct { long Surfaces = 0, MeshPolys = 0, Tiles = 0, Pixels = 0; long long RasterTime = 0; } Count; // RasterTime: see BadgeInstructions()
+	// Times: see BadgeInstructions()
+	struct Counts { long Surfaces = 0, MeshPolys = 0, Tiles = 0, Pixels = 0; long long RasterTime = 0, WaitTime = 0, LoadTime = 0; long Loads = 0; size_t BytesRead = 0; };
+	Counts Last; // Of the last picture that was complete when this one began
+
+	// Shows a picture and gives the buffer for the next one. At first it gets no picture. Runs on the second core.
+	static std::function<uint16_t*(uint16_t* picture)> Present;
 	static bool SecondCore; // Set before the first device
-	long long WaitTime() { long long t = Queue ? Queue->WaitTime : 0; if (Queue) Queue->WaitTime = 0; return t; } // The engine had to wait this long for the drawing
-	const uint16_t* Pixels() const { return Color.empty() ? nullptr : Color.data(); }
 
 private:
 	enum { MaxVerts = 40 };
@@ -74,7 +78,7 @@ private:
 	};
 
 	// The commands in the queue. Spans, vertices or points come after the struct.
-	enum class Draw : uint32_t { Clear, ClearZ, Scene, StencilRef, Surface, Polygon, Portal, Tile, EndFlash };
+	enum class Draw : uint32_t { Clear, ClearZ, Scene, StencilRef, Surface, Polygon, Portal, Tile, EndFlash, Present };
 	struct SceneState
 	{
 		mat4 ToView;
@@ -124,7 +128,10 @@ private:
 
 	// What follows belongs to the second core between Lock and Unlock
 	int Width = 0, Height = 0;
-	std::vector<uint16_t> Color;
+	Counts Count;
+	std::vector<uint16_t> Buffer; // Without Present
+	uint16_t* Color = nullptr;
+	uint16_t* Complete = nullptr;
 	std::vector<uint16_t> Depth;
 	std::vector<uint8_t> Stencil;
 	uint8_t StencilRef = 0;

@@ -34,6 +34,7 @@ struct TimeRaster
 #endif
 
 bool SoftRenderDevice::SecondCore = false;
+std::function<uint16_t*(uint16_t*)> SoftRenderDevice::Present;
 
 SoftRenderDevice::SoftRenderDevice(Widget* viewport) { Viewport = viewport; }
 
@@ -43,11 +44,19 @@ void SoftRenderDevice::Lock(vec4 scale, vec4 fog, vec4 clear, uint8_t*, int*)
 {
 	if (!Queue) Queue = std::make_unique<DrawQueue>(256 * 1024, [this](const DrawQueue::Command& c) { Run(c); }, SecondCore);
 	Queue->Finish();
+	Count.WaitTime = Queue->WaitTime; Queue->WaitTime = 0;
+	Count.LoadTime = MipCache::LoadTime; MipCache::LoadTime = 0;
+	Count.Loads = MipCache::Loads; MipCache::Loads = 0;
+	Count.BytesRead = MipCache::BytesRead; MipCache::BytesRead = 0;
+	Last = Count;
+	Count = {};
+	MipCache::NextFrame();
 	int w = Viewport->GetNativePixelWidth(), h = Viewport->GetNativePixelHeight();
 	if (w != Width || h != Height)
 	{
 		Width = w; Height = h;
-		Color.assign((size_t)w * h, 0);
+		if (!Present) Buffer.assign((size_t)w * h, 0);
+		Color = Present ? Present(nullptr) : Buffer.data();
 		Depth.assign((size_t)w * h, 0);
 		Stencil.assign((size_t)w * h, 0);
 	}
@@ -59,8 +68,8 @@ void SoftRenderDevice::Lock(vec4 scale, vec4 fog, vec4 clear, uint8_t*, int*)
 
 void SoftRenderDevice::Unlock(bool)
 {
-	Queue->Finish();
-	MipCache::NextFrame();
+	Reserve<DrawQueue::Command>(Draw::Present);
+	Queue->Commit();
 }
 
 void SoftRenderDevice::ClearZ()
@@ -179,7 +188,7 @@ void SoftRenderDevice::Run(const DrawQueue::Command& c)
 	switch ((Draw)c.Type)
 	{
 	case Draw::Clear:
-		std::fill(Color.begin(), Color.end(), static_cast<const ClearCommand&>(c).Color);
+		std::fill(Color, Color + (size_t)Width * Height, static_cast<const ClearCommand&>(c).Color);
 		StencilRef = 0; // The portals leave the stencil at 0
 		[[fallthrough]];
 	case Draw::ClearZ: std::fill(Depth.begin(), Depth.end(), 0); break;
@@ -190,6 +199,10 @@ void SoftRenderDevice::Run(const DrawQueue::Command& c)
 	case Draw::Portal: DoPortal(static_cast<const PortalCommand&>(c)); break;
 	case Draw::Tile: DoTile(static_cast<const TileCommand&>(c)); break;
 	case Draw::EndFlash: DoFlash(static_cast<const FlashCommand&>(c)); break;
+	case Draw::Present:
+		Complete = Color;
+		if (Present) Color = Present(Color);
+		break;
 	}
 }
 
@@ -871,20 +884,24 @@ void SoftRenderDevice::DoFlash(const FlashCommand& flash)
 	int k = clampi((int)(FlashScale.x * 512.0f), 0, 256);
 	int fr = clampi((int)(FlashFog.x * 255), 0, 255), fg = clampi((int)(FlashFog.y * 255), 0, 255), fb = clampi((int)(FlashFog.z * 255), 0, 255);
 	if (k == 256 && !(fr | fg | fb)) return;
-	for (uint16_t& c : Color)
+	for (uint16_t *at = Color, *end = Color + (size_t)Width * Height; at != end; at++)
 	{
+		uint16_t& c = *at;
 		int r = (c >> 8) & 0xf8, g = (c >> 3) & 0xfc, b = (c << 3) & 0xf8;
 		c = pack565(std::min((r * k >> 8) + fr, 255), std::min((g * k >> 8) + fg, 255), std::min((b * k >> 8) + fb, 255));
 	}
 }
 
-bool SoftRenderDevice::SavePPM(const char* filename) const
+bool SoftRenderDevice::SavePPM(const char* filename)
 {
+	Finish();
+	if (!Complete) return false;
 	FILE* f = fopen(filename, "wb");
 	if (!f) return false;
 	fprintf(f, "P6\n%d %d\n255\n", Width, Height);
-	for (uint16_t c : Color)
+	for (size_t i = 0; i < (size_t)Width * Height; i++)
 	{
+		const uint16_t c = Complete[i];
 		uint8_t p[3] = { (uint8_t)((c >> 8) & 0xf8), (uint8_t)((c >> 3) & 0xfc), (uint8_t)((c << 3) & 0xf8) };
 		fwrite(p, 1, 3, f);
 	}

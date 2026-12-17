@@ -724,6 +724,9 @@ void Engine::LoadMap(const UnrealURL& url, const std::map<std::string, std::stri
 		CallEvent(console, EventName::NotifyLevelChange);
 
 	audiodev->StopSounds();
+#ifdef SURREAL_BADGE
+	render->Device->Flush(false); // Drawing goes on during the tick, with the textures of the old map
+#endif
 	UnloadMap();
 
 	// Load map objects

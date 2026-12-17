@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Packages/Engine/Resources/Level/ULevel.h"
+#include "Packages/Engine/Resources/Level/UModel.h"
 
 class TraceAABBModel
 {
@@ -13,6 +14,19 @@ private:
 	double NodeAABBIntersect(const dvec3& origin, double tmin, const dvec3& dirNormalized, double tmax, const dvec3& extents, BspNode* node);
 
 	int NodeAABBOverlap(const dvec3& center, const dvec3& extents, BspNode* node);
+#ifdef SURREAL_BADGE
+	// The P4 has no double in hardware. Only a close result needs it.
+	int NodeAABBOverlap(const vec3& center, const vec3& extents, const dvec3& exactCenter, const dvec3& exactExtents, BspNode* node)
+	{
+		float e = extents.x * std::abs(node->PlaneX) + extents.y * std::abs(node->PlaneY) + extents.z * std::abs(node->PlaneZ);
+		float s = center.x * node->PlaneX + center.y * node->PlaneY + center.z * node->PlaneZ - node->PlaneW;
+		const float margin = 0.02f;
+		if (s - e > margin) return -1;
+		if (s + e < -margin) return 1;
+		if (s - e < -margin && s + e > margin) return 0;
+		return NodeAABBOverlap(exactCenter, exactExtents, node);
+	}
+#endif
 
 	struct SweepCursor
 	{

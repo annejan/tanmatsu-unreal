@@ -31,4 +31,9 @@ private:
 	int height = 0;
 	Array<vec4> fogcolors;
 	Array<vec3> points;
+#ifdef SURREAL_BADGE
+	// Each row of the map is a line in the world
+	struct Row { vec3 Start, Step; };
+	Array<Row> rows;
+#endif
 };

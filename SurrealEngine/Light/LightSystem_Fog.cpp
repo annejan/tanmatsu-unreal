@@ -131,7 +131,11 @@ TextureInfo LightSystem::GetFogmap(UModel* model, int lightmapIndex, const Coord
 
 void LightSystem::UpdateFogmapTexture(uint32_t* dest, UModel* model, const Coords& mapCoords, int lightMap, UZoneInfo* zoneActor)
 {
+#ifdef SURREAL_BADGE
+	static FogmapBuilder builder; // Keeps its buffers
+#else
 	FogmapBuilder builder;
+#endif
 	builder.Setup(model, mapCoords, lightMap, zoneActor);
 
 #ifdef SURREAL_BADGE
@@ -148,6 +152,7 @@ void LightSystem::UpdateFogmapTexture(uint32_t* dest, UModel* model, const Coord
 	const vec4* src = builder.Pixels();
 	for (size_t i = 0; i < size; i++)
 	{
+		if (src[i].a == 0.0f) { dest[i] = 0; continue; }
 		auto bits = [](float v) { return (uint32_t)(clamp(v, 0.0f, 1.0f) * 255.0f + 0.5f); };
 		dest[i] = (bits(src[i].a) << 24) | (bits(src[i].r) << 16) | (bits(src[i].g) << 8) | bits(src[i].b);
 	}
