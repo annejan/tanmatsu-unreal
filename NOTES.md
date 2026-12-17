@@ -74,6 +74,23 @@ From the GTA 3 session (2026-12-17), measured in that port, not here:
   `tools/profile_host.sh` there.
 - Triangles: reject with cheap tests first, work out gradients at the first
   visible pixel.
+- Second core: it draws the world while the first one ticks, and the first
+  helps when its tick is done. 7 to 17% less time a frame in 7 of 8 blocks
+  (162 to 146 ms in traffic). It paid only once the next draw list was built
+  during the drawing too. Physics gets slower meanwhile, probably because of
+  the shared L2 cache. Our tick is 17 of 149 ms, so the split here must be
+  inside the draw: BSP clipping and the draw list on one core, `Raster` on the
+  other. Code: `engine/openrw/rwengine/src/render/SoftCrew.cpp` and
+  `SoftRenderer.cpp` there.
+- Light held still for runs of 4 to 16 pixels: 78 to 41 instructions a pixel,
+  worst picture 43 dB. `always_inline` on lambdas that work per row, no
+  `std::max({...})` in them. Try it on `SampleLight`.
+- Compare two ways inside one run: switch every 16 frames, leave out the first
+  3 of each turn, log both means. Two runs could not show a 10% difference
+  there.
+- `tools/rvsim` there runs the badge compiler's object code on a captured
+  frame: 25.4 M instructions, the chip counted 26.7 M.
+- Already here: file reads into 128-byte-aligned buffers (`BufferedFile`).
 
 From the review: BSP line traces and swept collision use software `double`;
 the span set-up calls `__fixsfdi` twice for every 16 pixels.
