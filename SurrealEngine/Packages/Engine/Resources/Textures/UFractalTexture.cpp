@@ -58,5 +58,6 @@ void UFractalTexture::RunSteps(int steps, float time)
 		TextureModified = false;
 		UpdateFrame();
 	}
+	Updates--;
 }
 #endif

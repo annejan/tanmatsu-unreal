@@ -6,7 +6,16 @@
 #include <cstring>
 
 // The first pixel whose centre is at or after x
-static inline int FirstPixel(float x) { return (int)std::ceil(x - 0.5f); }
+static inline int FirstPixel(float x)
+{
+#ifdef __riscv
+	int i;
+	asm("fcvt.w.s %0, %1, rup" : "=r"(i) : "f"(x - 0.5f));
+	return i;
+#else
+	return (int)std::ceil(x - 0.5f);
+#endif
+}
 static inline uint32_t MaskFrom(int bit) { return 0xffffffffu << bit; }        // bits bit..31
 static inline uint32_t MaskTo(int bit) { return 0xffffffffu >> (31 - bit); }   // bits 0..bit
 
@@ -34,6 +43,32 @@ void BspClipper::Setup(const mat4& vertex_to_projection, const mat4&, const Arra
 	}
 	if (!portal && (ViewportWidth & 31))
 		for (auto& row : Taken) row[Words - 1] = ~MaskTo((ViewportWidth - 1) & 31);
+
+	OpenTop = 0; OpenBottom = ViewportHeight;
+	if (portal)
+	{
+		for (int y = 0; y < ViewportHeight; y++)
+			while (FirstFree[y] < Words && Taken[y][FirstFree[y]] == 0xffffffffu) FirstFree[y]++;
+		Shrink();
+	}
+
+	const mat4& m = ToProjection;
+	for (int i = 0; i < 4; i++) { RowX[i] = m[i * 4]; RowY[i] = m[i * 4 + 1]; RowW[i] = m[i * 4 + 3]; }
+	auto extent = [&](const float* a, const float* b, float sign) { return Extent { std::fabs(a[0] + sign * b[0]), std::fabs(a[1] + sign * b[1]), std::fabs(a[2] + sign * b[2]) }; };
+	auto length = [](const Extent& e) { return std::sqrt(e.X * e.X + e.Y * e.Y + e.Z * e.Z); };
+	const float rowZ[3] = { m[2], m[6], m[10] };
+	Sides[0] = extent(RowW, RowX, 1.0f); Sides[1] = extent(RowW, RowX, -1.0f);
+	Sides[2] = extent(RowW, RowY, 1.0f); Sides[3] = extent(RowW, RowY, -1.0f);
+	Near = extent(RowW, rowZ, 1.0f);
+	AxisX = extent(RowX, RowX, 0.0f); AxisY = extent(RowY, RowY, 0.0f); AxisW = extent(RowW, RowW, 0.0f);
+	LengthX = std::max(length(Sides[0]), length(Sides[1]));
+	LengthY = std::max(length(Sides[2]), length(Sides[3]));
+}
+
+void BspClipper::Shrink()
+{
+	while (OpenTop < OpenBottom && FirstFree[OpenTop] == Words) OpenTop++;
+	while (OpenTop < OpenBottom && FirstFree[OpenBottom - 1] == Words) OpenBottom--;
 }
 
 Array<PortalSpan> BspClipper::CheckPortal(const vec3* vertices, uint32_t count)
@@ -117,7 +152,7 @@ bool BspClipper::DrawSpan(int y, int x0, int x1, bool solid, Array<PortalSpan>* 
 
 bool BspClipper::CheckSurface(const vec3* vertices, uint32_t count, bool solid, Array<PortalSpan>* spans)
 {
-	if (count < 3) return false;
+	if (count < 3 || IsFull()) return false;
 	count = std::min<uint32_t>(count, MaxVerts - 8);
 	numSurfs++;
 
@@ -189,84 +224,75 @@ bool BspClipper::CheckSurface(const vec3* vertices, uint32_t count, bool solid, 
 		ymin = std::min(ymin, v.y);
 		ymax = std::max(ymax, v.y);
 	}
-	const int top = std::max(FirstPixel(ymin), 0), bottom = std::min(FirstPixel(ymax), (int)ViewportHeight);
+	const int top = std::max(FirstPixel(ymin), OpenTop), bottom = std::min(FirstPixel(ymax), OpenBottom);
 	if (top >= bottom) return false;
 
-	float left[ViewportHeight], right[ViewportHeight];
-	for (int y = top; y < bottom; y++) { left[y] = 1e9f; right[y] = -1e9f; }
+	// The polygon is convex: the edges that go down are on one side, those that go up on the other
+	int16_t sides[2][ViewportHeight];
+	float area = 0.0f;
 	for (int i = 0; i < n; i++)
 	{
 		const ClipVert* a = &in[i];
 		const ClipVert* b = &in[i + 1 == n ? 0 : i + 1];
-		if (a->y > b->y) std::swap(a, b);
-		int y0 = std::max(FirstPixel(a->y), top), y1 = std::min(FirstPixel(b->y), bottom);
+		area += a->x * b->y - b->x * a->y;
+		const bool up = a->y > b->y;
+		if (up) std::swap(a, b);
+		const int y0 = std::max(FirstPixel(a->y), top), y1 = std::min(FirstPixel(b->y), bottom);
 		if (y0 >= y1) continue;
-		float step = (b->x - a->x) / (b->y - a->y);
-		float x = a->x + step * (y0 + 0.5f - a->y);
-		for (int y = y0; y < y1; y++, x += step)
-		{
-			left[y] = std::min(left[y], x);
-			right[y] = std::max(right[y], x);
-		}
+		// 65536 is a pixel
+		const float step = (b->x - a->x) / (b->y - a->y);
+		unsigned x = (unsigned)(int)((a->x + step * (y0 + 0.5f - a->y)) * 65536.0f) + 32767;
+		const unsigned s = (unsigned)(int)(step * 65536.0f);
+		for (int16_t *p = &sides[up][y0], *end = &sides[up][y1]; p != end; p++, x += s) *p = (int16_t)((int)x >> 16);
 	}
 
+	const int16_t *left = sides[area > 0.0f], *right = sides[area <= 0.0f];
 	bool visible = false;
 	for (int y = top; y < bottom; y++)
 	{
-		int x0 = std::max(FirstPixel(left[y]), 0), x1 = std::min(FirstPixel(right[y]), (int)ViewportWidth);
+		const int x0 = std::max<int>(left[y], 0), x1 = std::min<int>(right[y], ViewportWidth);
 		if (x0 >= x1 || !IsOpen(y, x0 >> 5, MaskFrom(x0 & 31), (x1 - 1) >> 5, MaskTo((x1 - 1) & 31))) continue;
 		if (!solid && !spans) return true;
 		visible |= DrawSpan(y, x0, x1, solid, spans);
 	}
+	if (solid && visible) Shrink();
 	return visible;
 }
 
 bool BspClipper::IsAABBVisible(const BBox& box)
 {
-	if (HasPortalPlane && FrustumPlanes::planeAABB(PortalPlane, box) == IntersectionTestResult::outside)
+	if (IsFull() || (HasPortalPlane && FrustumPlanes::planeAABB(PortalPlane, box) == IntersectionTestResult::outside))
 		return false;
 
-	// The corners are the lowest one plus the edges of the box, all in projection space
+	const float cx = (box.min.x + box.max.x) * 0.5f, cy = (box.min.y + box.max.y) * 0.5f, cz = (box.min.z + box.max.z) * 0.5f;
+	const float sx = box.max.x - cx, sy = box.max.y - cy, sz = box.max.z - cz;
+	auto at = [&](const float* row) { return row[0] * cx + row[1] * cy + row[2] * cz + row[3]; };
+	auto size = [&](const Extent& e) { return e.X * sx + e.Y * sy + e.Z * sz; };
+	const float w = at(RowW), x = at(RowX);
+	if (w + x < -size(Sides[0]) || w - x < -size(Sides[1])) return false;
+	const float y = at(RowY);
+	if (w + y < -size(Sides[2]) || w - y < -size(Sides[3])) return false;
 	const mat4& m = ToProjection;
-	const float size[3] = { box.max.x - box.min.x, box.max.y - box.min.y, box.max.z - box.min.z };
-	float corner[8][4], edge[3][4];
-	for (int i = 0; i < 4; i++)
-	{
-		corner[0][i] = m[i] * box.min.x + m[4 + i] * box.min.y + m[8 + i] * box.min.z + m[12 + i];
-		for (int a = 0; a < 3; a++) edge[a][i] = m[a * 4 + i] * size[a];
-	}
-	for (int a = 0, n = 1; a < 3; a++, n *= 2)
-		for (int c = 0; c < n; c++)
-			for (int i = 0; i < 4; i++) corner[n + c][i] = corner[c][i] + edge[a][i];
+	const float z = m[2] * cx + m[6] * cy + m[10] * cz + m[14];
+	const float nearest = w - size(AxisW);
+	if (w + z < size(Near) || nearest < 0.01f) return true; // Through the near plane
 
-	unsigned any = 0, all = 0x1f;
-	for (const auto& v : corner)
-	{
-		unsigned code = (v[2] < -v[3]) | (v[0] < -v[3]) << 1 | (v[0] > v[3]) << 2 | (v[1] < -v[3]) << 3 | (v[1] > v[3]) << 4;
-		any |= code;
-		all &= code;
-	}
-	if (all) return false;
-	if (any & 1) return true; // Through the near plane
-
-	float x0 = 1e9f, x1 = -1e9f, y0 = 1e9f, y1 = -1e9f;
-	for (const auto& v : corner)
-	{
-		float iw = 1.0f / v[3], x = v[0] * iw, y = v[1] * iw;
-		x0 = std::min(x0, x); x1 = std::max(x1, x);
-		y0 = std::min(y0, y); y1 = std::max(y1, y);
-	}
+	// The box that the view sees: round the real one, so it can be visible when the real one is not
+	const float close = 1.0f / nearest, far = 1.0f / (2.0f * w - nearest);
+	const float ex = size(AxisX), ey = size(AxisY);
 	const float halfWidth = ViewportWidth * 0.5f, halfHeight = ViewportHeight * 0.5f;
+	auto low = [&](float v) { return std::max(v * (v < 0.0f ? close : far), -1.0f); };
+	auto high = [&](float v) { return std::min(v * (v > 0.0f ? close : far), 1.0f); };
 	// A little larger than the box: never lose a surface to rounding
-	int left = std::max((int)(halfWidth + halfWidth * std::max(x0, -1.0f) - 0.5f), 0);
-	int right = std::min((int)(halfWidth + halfWidth * std::min(x1, 1.0f) + 1.0f), (int)ViewportWidth);
-	int top = std::max((int)(halfHeight + halfHeight * std::max(y0, -1.0f) - 0.5f), 0);
-	int bottom = std::min((int)(halfHeight + halfHeight * std::min(y1, 1.0f) + 1.0f), (int)ViewportHeight);
+	const int left = std::max((int)(halfWidth + halfWidth * low(x - ex) - 0.5f), 0);
+	const int right = std::min((int)(halfWidth + halfWidth * high(x + ex) + 1.0f), (int)ViewportWidth);
+	const int top = std::max((int)(halfHeight + halfHeight * low(y - ey) - 0.5f), OpenTop);
+	const int bottom = std::min((int)(halfHeight + halfHeight * high(y + ey) + 1.0f), OpenBottom);
 	if (left >= right) return false;
 	const int w0 = left >> 5, w1 = (right - 1) >> 5;
 	const uint32_t first = MaskFrom(left & 31), last = MaskTo((right - 1) & 31);
-	for (int y = top; y < bottom; y++)
-		if (IsOpen(y, w0, first, w1, last))
+	for (int line = top; line < bottom; line++)
+		if (IsOpen(line, w0, first, w1, last))
 			return true;
 	return false;
 }

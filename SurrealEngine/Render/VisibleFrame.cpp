@@ -41,6 +41,9 @@ void VisibleFrame::Process(const vec3& location, const mat4& worldToView, const 
 	Spans.clear();
 #endif
 
+#ifdef SURREAL_BADGE
+	if (!engine->Level->Model->ReadyForView) engine->Level->Model->PrepareForView();
+#endif
 	ProcessNode(&engine->Level->Model->Nodes[0]);
 }
 
@@ -114,6 +117,10 @@ void VisibleFrame::ProcessNode(BspNode* node)
 	//if ((node->ZoneMask & ViewZoneMask) == 0)
 	//	return;
 
+#ifdef SURREAL_BADGE
+	if (Clipper.IsFull()) return;
+#endif
+
 	// Skip node if its AABB is not visible
 	if (node->RenderBound != -1 && !Clipper.IsAABBVisible(engine->Level->Model->Bounds[node->RenderBound]))
 	{
@@ -167,6 +174,11 @@ void VisibleFrame::ProcessNodeSurface(BspNode* node, bool front)
 {
 	if (node->NumVertices < 3 || node->Surf < 0)
 		return;
+
+#ifdef SURREAL_BADGE
+	if (Clipper.IsOutside(node->Center, node->Radius))
+		return;
+#endif
 
 	UModel* model = engine->Level->Model;
 	const BspSurface& surface = model->Surfaces[node->Surf];

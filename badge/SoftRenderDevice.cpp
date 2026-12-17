@@ -69,6 +69,16 @@ void SoftRenderDevice::FinishLast()
 {
 	if (!LastPending) return;
 	LastPending = false;
+	// The second core is behind: take over textures of this picture. The last picture can get a texel that is a step
+	// ahead, which nobody sees.
+	while (!Updates.empty() && Queue->Holds(LastEnd) && !Queue->IsDone(LastEnd))
+	{
+		auto ready = std::find_if(Updates.begin(), Updates.end(), [](TextureCommand* c) { return c->Texture->Updates == 1; });
+		if (ready == Updates.end()) { DrawQueue::Pause(); continue; } // The last picture has to do its own step first
+		Update(**ready);
+		Updates.erase(ready);
+	}
+	Updates.clear();
 	Queue->FinishTo(LastEnd);
 	Last = Complete.Count;
 	Last.WaitTime = Queue->WaitTime; Queue->WaitTime = 0;
@@ -80,7 +90,19 @@ void SoftRenderDevice::UpdateTexture(UFractalTexture* texture, int steps, float 
 	c->Texture = texture;
 	c->Steps = steps;
 	c->Time = time;
+	c->State = 0;
+	texture->Updates++;
+	if (SecondCore) Updates.push_back(c);
 	Queue->Commit();
+}
+
+bool SoftRenderDevice::Update(TextureCommand& c)
+{
+	int todo = 0;
+	if (!c.State.compare_exchange_strong(todo, 1)) return false;
+	c.Texture->RunSteps(c.Steps, c.Time);
+	c.State = 2;
+	return true;
 }
 
 void SoftRenderDevice::Unlock(bool)
@@ -225,8 +247,9 @@ void SoftRenderDevice::Run(const DrawQueue::Command& c)
 	case Draw::EndFlash: DoFlash(static_cast<const FlashCommand&>(c)); break;
 	case Draw::Texture:
 	{
-		const TextureCommand& t = static_cast<const TextureCommand&>(c);
-		t.Texture->RunSteps(t.Steps, t.Time);
+		TextureCommand& t = const_cast<TextureCommand&>(static_cast<const TextureCommand&>(c));
+		if (!Update(t))
+			while (t.State != 2) DrawQueue::Pause();
 		break;
 	}
 	case Draw::Present:

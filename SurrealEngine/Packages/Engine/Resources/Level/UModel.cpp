@@ -502,6 +502,50 @@ void UModel::Save(PackageStreamWriter* stream)
 	stream->WriteInt32(Linked);
 }
 
+#ifdef SURREAL_BADGE
+void UModel::PrepareForView()
+{
+	ReadyForView = true;
+	for (BspNode& node : Nodes)
+	{
+		if (!node.NumVertices) continue;
+		const BspVert* v = &Vertices[node.VertPool];
+		vec3 low = Points[v[0].Vertex], high = low;
+		for (int i = 1; i < node.NumVertices; i++)
+		{
+			const vec3& p = Points[v[i].Vertex];
+			low = vec3(std::min(low.x, p.x), std::min(low.y, p.y), std::min(low.z, p.z));
+			high = vec3(std::max(high.x, p.x), std::max(high.y, p.y), std::max(high.z, p.z));
+		}
+		node.Center = (low + high) * 0.5f;
+		float most = 0.0f;
+		for (int i = 0; i < node.NumVertices; i++)
+		{
+			const vec3 d = Points[v[i].Vertex] - node.Center;
+			most = std::max(most, dot(d, d));
+		}
+		node.Radius = std::sqrt(most) * 1.001f + 0.1f;
+	}
+
+	// Nodes in each branch, from the leaves up, without recursion: parents come before children in 'order'
+	std::vector<int> order, size(Nodes.size(), 0);
+	order.push_back(0);
+	for (size_t i = 0; i < order.size() && !Nodes.empty(); i++)
+		for (int child : { Nodes[order[i]].Front, Nodes[order[i]].Back })
+			if (child >= 0) order.push_back(child);
+	for (size_t i = order.size(); i-- > 0 && !Nodes.empty();)
+	{
+		BspNode& node = Nodes[order[i]];
+		int n = 1;
+		for (int p = node.Plane; p >= 0; p = Nodes[p].Plane) n++;
+		if (node.Front >= 0) n += size[node.Front];
+		if (node.Back >= 0) n += size[node.Back];
+		size[order[i]] = n;
+		if (n < 16) node.RenderBound = -1;
+	}
+}
+#endif
+
 PointRegion UModel::FindRegion(const vec3& point, UZoneInfo* levelZoneInfo)
 {
 	if (Nodes.empty()) // This happens in Harry Potter! Probably a load problem

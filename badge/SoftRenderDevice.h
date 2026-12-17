@@ -109,7 +109,7 @@ private:
 	struct PolygonCommand : DrawQueue::Command { TextureInfo Tex; uint32_t PolyFlags; int Count; };
 	struct PortalCommand : DrawQueue::Command { StencilPolygonType Kind; vec4 Plane; int Count, Depth; };
 	struct TileCommand : DrawQueue::Command { TextureInfo Tex; float X, Y, XL, YL, U, V, UL, VL; vec4 Color; uint32_t PolyFlags; };
-	struct TextureCommand : DrawQueue::Command { UFractalTexture* Texture; int Steps; float Time; };
+	struct TextureCommand : DrawQueue::Command { UFractalTexture* Texture; int Steps; float Time; std::atomic<int> State; }; // 0: to do, 1: a core does it, 2: done
 	struct FlashCommand : DrawQueue::Command { vec4 Scale, Fog; };
 	template<typename T> T* Reserve(Draw type, size_t extra = 0) { return static_cast<T*>(Queue->Reserve((uint32_t)type, sizeof(T) + extra)); }
 
@@ -134,6 +134,8 @@ private:
 	std::unique_ptr<DrawQueue> Queue;
 	bool LastPending = false;
 	uint32_t LastEnd = 0; // In the queue
+	std::vector<TextureCommand*> Updates; // Of this picture
+	static bool Update(TextureCommand& c); // False: the other core has it
 	vec4 FlashScale, FlashFog;
 
 	// What follows belongs to the second core between Lock and Unlock

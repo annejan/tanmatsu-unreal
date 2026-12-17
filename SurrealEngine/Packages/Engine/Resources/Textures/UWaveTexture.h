@@ -9,6 +9,10 @@ public:
 
 	void UpdateFrame() override;
 
+#ifdef SURREAL_BADGE
+	Array<uint8_t> Distance; // Of each texel to the middle
+#endif
+
 	uint8_t& BumpMapAngle() { return Value<uint8_t>(PropOffsets_WaveTexture.BumpMapAngle); }
 	uint8_t& BumpMapLight() { return Value<uint8_t>(PropOffsets_WaveTexture.BumpMapLight); }
 	uint8_t& PhongRange() { return Value<uint8_t>(PropOffsets_WaveTexture.PhongRange); }

@@ -14,7 +14,7 @@ static const int Patience = 10000; // About 2 ms
 static const int Patience = 200;
 #endif
 
-static inline void Pause()
+void DrawQueue::Pause()
 {
 #ifdef ESP_PLATFORM
 	for (int i = 0; i < 64; i++) __asm__ volatile("nop");

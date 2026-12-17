@@ -64,6 +64,10 @@ public:
 
 	UActor* ActorList = nullptr;
 	Array<LevelDecal> Decals;
+#ifdef SURREAL_BADGE
+	vec3 Center = vec3(0.0f); // A ball round the vertices: see PrepareForView
+	float Radius = 0.0f;
+#endif
 };
 
 class BspSurface
@@ -211,6 +215,13 @@ public:
 	void Save(PackageStreamWriter* stream) override;
 
 	PointRegion FindRegion(const vec3& point, UZoneInfo* levelZoneInfo);
+
+#ifdef SURREAL_BADGE
+	// Once, before the level is drawn: the balls, and no box for small branches of the tree, for the test of the box
+	// takes longer than what it saves there.
+	void PrepareForView();
+	bool ReadyForView = false;
+#endif
 
 	Array<vec3> Vectors;
 	Array<vec3> Points;

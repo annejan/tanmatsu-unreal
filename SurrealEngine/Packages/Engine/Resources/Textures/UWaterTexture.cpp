@@ -171,10 +171,9 @@ void UWaterTexture::UpdateWater()
 
 #ifdef SURREAL_BADGE
 	// The old pressures of the first line, the line above and this one, with room for one more at both ends
-	static AlignedVector<int16_t> lines;
 	const size_t room = (size_t)width + 16;
-	if (lines.size() < room * 3) lines.resize(room * 3);
-	int16_t* first = lines.data();
+	alignas(16) int16_t lines[(256 + 16) * 3];
+	int16_t* first = lines;
 	int16_t* above = first + room;
 	int16_t* current = above + room + 8;
 	memcpy(first, &Pressure[0], (size_t)width * 2);

@@ -25,6 +25,9 @@ public:
 	void Finish(); // Waits until all is drawn
 	uint32_t Mark() const { return Next; }
 	void FinishTo(uint32_t mark); // Waits until all from before the mark is drawn
+	bool IsDone(uint32_t mark) const { return (int32_t)(Done.load(std::memory_order_acquire) - mark) >= 0; }
+	bool Holds(uint32_t mark) const { return Next - mark <= Bytes; } // Nothing is written over a command after the mark
+	static void Pause();
 	long long WaitTime = 0; // See BadgeInstructions()
 
 private:

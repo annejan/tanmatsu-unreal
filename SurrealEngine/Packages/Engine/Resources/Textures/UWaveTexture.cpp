@@ -32,20 +32,16 @@ void UWaveTexture::UpdateFrame()
 #ifdef SURREAL_BADGE
 		// The wave depends on the distance to the middle only and ends at a third of the width:
 		// the distances are worked out once, in 255 steps, and each frame the value of each step.
-		static Array<uint8_t> distance;
-		static int distanceWidth = 0, distanceHeight = 0;
 		const float stepLength = width / 3.0f / 255.0f;
-		if (distanceWidth != width || distanceHeight != height)
+		if (Distance.empty())
 		{
-			distance.resize((size_t)width * height);
+			Distance.resize((size_t)width * height);
 			for (int y = 0; y < height; y++)
 				for (int x = 0; x < width; x++)
 				{
 					int dx = (width >> 1) - x, dy = (height >> 1) - y;
-					distance[(size_t)y * width + x] = (uint8_t)std::min(std::sqrt((float)(dx * dx + dy * dy)) / stepLength + 0.5f, 255.0f);
+					Distance[(size_t)y * width + x] = (uint8_t)std::min(std::sqrt((float)(dx * dx + dy * dy)) / stepLength + 0.5f, 255.0f);
 				}
-			distanceWidth = width;
-			distanceHeight = height;
 		}
 		uint8_t values[256];
 		for (int i = 0; i < 256; i++)
@@ -54,8 +50,8 @@ void UWaveTexture::UpdateFrame()
 			float wave = 0.5f * LightEffect::Sin(len * 0.6f - timeOffset) * std::max(1.0f - len * (3.0f / width), 0.0f);
 			values[i] = (uint8_t)std::max(std::min((int)(85.0f + wave * 120.0f + 0.5f), 255), 0);
 		}
-		for (size_t i = 0, count = distance.size(); i < count; i++)
-			pixels[i] = values[distance[i]];
+		for (size_t i = 0, count = Distance.size(); i < count; i++)
+			pixels[i] = values[Distance[i]];
 		TextureModified = true;
 		return;
 #endif
