@@ -2,11 +2,13 @@
 
 ## The human's answers
 
-- 2026-12-17: "halflife runs .. what about unreal ?" No go or no-go given yet.
+- 2026-12-17: "halflife runs .. what about unreal ?"
+- 2026-12-17: "yeah" to the PC prototype in a local fork of SurrealEngine.
 
 ## Decisions
 
-None yet. Nothing has run on the badge.
+Engine: SurrealEngine with a software renderer, 400x240, pixels read from the
+SD card on demand. Nothing has run on the badge.
 
 ## Scout results (2026-12-17, PC only)
 
