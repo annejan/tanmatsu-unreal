@@ -43,6 +43,11 @@ The app repository waits until the game is fully playable (the human, 2026-12-17
   writes "Missing game file: <name>" to the log.
 - Version 28, badge: the human played about 35 seconds of Vortex2 ("plays well"), 21 to 28 frames a second, no script
   errors, 8.65 MB of PSRAM free, 13 KB of internal memory free at the end. Left with no error.
+- Version 29, badge: crash on a lift in Vortex2: "Load access fault" in `xQueueSemaphoreTake` from the destructor of a
+  `shared_ptr`. This C++ library makes a mutex in internal RAM for each one, and each object with a state frame has one:
+  internal RAM was full. Version 30 has `_GLIBCXX_HAVE_ATOMIC_LOCK_POLICY` (see tanmatsu-xcom) and lists folders with
+  `readdir`. AddressSanitizer on the PC, all 35 movers of Vortex2 and saving: one read past a palette, fixed.
+- `run.txt` line 3: a file with keys for a test without hands (SurrealEngine/badge/Script.h).
 - Version 29 (`PSRAM_CODE_KB=1392`: 1376 is too small now): saving and loading (PC: save, load, save over the same slot, load: same place, same picture; a save of
   Vortex2 is 2.6 MB). Not on the badge yet. Each load or level change keeps the old level in memory, 3.7 MB: upstream
   has `GC::Collect()` in UnloadMap switched off. That comes next.

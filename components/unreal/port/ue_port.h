@@ -10,6 +10,8 @@ extern "C" {
 int ue_speed_test(const char* folder, const char* map, int seconds);
 /// Play the game: from `map`, or from the game's own start when it is empty. Returns when the player quits.
 int ue_play(const char* folder, const char* map);
+/// In play mode: a file in the folder with what a player does, or "" (SurrealEngine/badge/Script.h).
+extern char ue_script[32];
 /// Keys and mouse, from ue_input.cpp.
 void ue_input_start(void);
 void ue_input_stop(void);

@@ -8,7 +8,8 @@
 //
 // /sd/unreal/run.txt (optional): for the test, line 1 the map, line 2 the
 // seconds. Without the file, or with "play" on line 1, it is the game; line 2
-// can then hold a map to start on.
+// can then hold a map to start on, and line 3 a file with what a player does
+// (SurrealEngine/badge/Script.h), for a test without hands.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -43,6 +44,7 @@ static bool playing  = true;
 static int  seconds  = 120;  // one flyby is 52 s, a tour of other maps 384 frames
 static bool profiling;
 volatile bool ue_leaving;
+char ue_script[32];
 
 // Set while the test runs, and kept over a restart: a stall, a watchdog or a
 // panic restarts this same app, which must then leave and not run again.
@@ -174,6 +176,10 @@ void app_main(void) {
             seconds = atoi(line);
         }
         if (fgets(line, sizeof(line), f) != NULL) {
+            if (playing) {
+                line[strcspn(line, " \r\n")] = '\0';
+                strlcpy(ue_script, line, sizeof(ue_script));
+            }
             profiling          = strncmp(line, "profile", 7) == 0;
             ue_profile_drawing = strncmp(line, "profile drawing", 15) == 0;
         }

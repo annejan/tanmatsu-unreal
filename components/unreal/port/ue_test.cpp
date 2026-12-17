@@ -24,6 +24,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include "bsp/display.h"
+#include "Input.h"
+#include "Script.h"
 #include "esp_cache.h"
 #include "esp_heap_caps.h"
 #include "esp_lcd_mipi_dsi.h"
@@ -142,13 +144,15 @@ bool BadgeFrame(long long tick, long long draw)
 	{
 		static int64_t second;
 		static unsigned frames;
+		BadgeScript::AfterFrame();
 		ue_frames = ue_frames + 1;
 		tpk_crashlog_progress();
 		if (ue_frames % 16 == 0) vTaskDelay(1); // The idle task of this core
 		if (now - second >= 10000000)
 		{
-			if (second) tpk_sdlog_printf("UE play: %.1f frames a second, tick %.1f ms, draw %.1f ms, PSRAM %u free, least %u\n", (ue_frames - frames) * 1e6 / (now - second),
-				tick / 1e3, draw / 1e3, (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM), (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_SPIRAM));
+			if (second) tpk_sdlog_printf("UE play: %.1f frames a second, tick %.1f ms, draw %.1f ms, PSRAM %u free, least %u; internal %u\n", (ue_frames - frames) * 1e6 / (now - second),
+				tick / 1e3, draw / 1e3, (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM), (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_SPIRAM), (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
+			if (ue_script[0]) BadgeScript::ShowPlayer();
 			second = now;
 			frames = ue_frames;
 		}
@@ -283,6 +287,11 @@ extern "C" int ue_speed_test(const char* folder, const char* map, int seconds)
 extern "C" int ue_play(const char* folder, const char* map)
 {
 	Playing = true;
-	ue_input_start();
+	BadgeScript::Log = [](const char* line) { tpk_sdlog_printf("UE %s\n", line); };
+	const std::string script = std::string(folder) + "/" + ue_script;
+	if (ue_script[0] && BadgeScript::Load(script.c_str(), std::string(folder) + "/shot-"))
+		BadgeInput::Poll = [] { tpk_crashlog_progress(); BadgeScript::Run(ue_frames); };
+	else
+		ue_input_start();
 	return Run(folder, map);
 }

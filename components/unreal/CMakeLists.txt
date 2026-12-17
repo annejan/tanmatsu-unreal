@@ -9,7 +9,7 @@ list(FILTER SOURCES EXCLUDE REGEX "/(RenderDevice|Audio|Video|UI|Editor|Commandl
 list(TRANSFORM SOURCES PREPEND ${ROOT}/)
 idf_component_register(
 	SRCS port/ue_test.cpp port/ue_input.cpp port/ue_libc.c
-		${ROOT}/badge/Platform.cpp ${ROOT}/badge/SoftRenderDevice.cpp ${ROOT}/badge/SimdRow.cpp ${ROOT}/badge/SimdRow.S ${ROOT}/badge/SimdWater.cpp ${ROOT}/badge/SimdWater.S ${ROOT}/badge/MaskClipper.cpp ${ROOT}/badge/DrawQueue.cpp ${ROOT}/badge/MipCache.cpp ${SOURCES}
+		${ROOT}/badge/Platform.cpp ${ROOT}/badge/Script.cpp ${ROOT}/badge/SoftRenderDevice.cpp ${ROOT}/badge/SimdRow.cpp ${ROOT}/badge/SimdRow.S ${ROOT}/badge/SimdWater.cpp ${ROOT}/badge/SimdWater.S ${ROOT}/badge/MaskClipper.cpp ${ROOT}/badge/DrawQueue.cpp ${ROOT}/badge/MipCache.cpp ${SOURCES}
 		${ROOT}/Thirdparty/MurmurHash3/MurmurHash3.cpp ${ROOT}/Thirdparty/miniz/miniz.c
 		${ROOT}/Thirdparty/kissfft/kiss_fft.c ${ROOT}/Thirdparty/kissfft/kiss_fftr.c
 	INCLUDE_DIRS port
@@ -21,6 +21,8 @@ target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=esp_cache_msync")
 target_compile_definitions(${COMPONENT_LIB} PRIVATE SURREAL_BADGE SURREAL_BADGE_SIMD UNIX _UNIX PATH_MAX=1024)
 target_compile_options(${COMPONENT_LIB} PRIVATE -w -fsigned-char -fno-math-errno $<$<COMPILE_LANGUAGE:CXX>:-std=gnu++20>)
 target_precompile_headers(${COMPONENT_LIB} PRIVATE $<$<COMPILE_LANGUAGE:CXX>:${ROOT}/SurrealEngine/Precomp.h>)
+# This libstdc++ makes a mutex in internal RAM for each shared_ptr, and crashes when that is full.
+target_compile_options(${COMPONENT_LIB} PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-D_GLIBCXX_HAVE_ATOMIC_LOCK_POLICY>)
 # What runs in each frame is built for speed, the rest for size.
 foreach(src ${SOURCES} ${ROOT}/badge/SoftRenderDevice.cpp ${ROOT}/badge/MaskClipper.cpp)
 	if(src MATCHES "/(Render|Light|VM|Collision|Math|badge)/|/GC/|Package/NameString")
