@@ -269,10 +269,9 @@ void app_main(void) {
         }
         fclose(f);
     }
-    ESP_LOGI(TAG, "%s start: %s, %d s; PSRAM %u free (largest %u), internal %u free", playing ? "PLAY" : "AUTORUN", map, seconds,
-             (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
-             (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM),
-             (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
+    // Free sizes only: heap_caps_get_largest_free_block() walks the heap with interrupts off (light-blue blinks)
+    ESP_LOGI(TAG, "%s start: %s, %d s; PSRAM %u free, internal %u free", playing ? "PLAY" : "AUTORUN", map, seconds,
+             (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM), (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
     tpk_sdlog_flush();
 
     run_magic = RUN_MAGIC;
