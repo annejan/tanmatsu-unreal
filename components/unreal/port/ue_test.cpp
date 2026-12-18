@@ -150,8 +150,8 @@ bool BadgeFrame(long long tick, long long draw)
 		if (ue_frames % 16 == 0) vTaskDelay(1); // The idle task of this core
 		if (now - second >= 10000000)
 		{
-			if (second) tpk_sdlog_printf("UE play: %.1f frames a second, tick %.1f ms, draw %.1f ms, PSRAM %u free, least %u, largest %u; internal %u; mips %u KB, purged %u\n", (ue_frames - frames) * 1e6 / (now - second),
-				tick / 1e3, draw / 1e3, (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM), (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_SPIRAM),
+			if (second) tpk_sdlog_printf("UE play: %.1f frames a second, tick %.1f ms, draw %.1f ms (pixels %.1f, waiting %.1f), PSRAM %u free, least %u, largest %u; internal %u; mips %u KB, purged %u\n", (ue_frames - frames) * 1e6 / (now - second),
+				tick / 1e3, draw / 1e3, drawn.RasterTime / 1e3, drawn.WaitTime / 1e3, (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM), (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_SPIRAM),
 				(unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM), (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)(MipCache::Held / 1024), (unsigned)MipCache::Purges);
 			if (ue_script[0]) BadgeScript::ShowPlayer();
 			second = now;
