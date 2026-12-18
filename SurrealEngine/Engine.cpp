@@ -2165,7 +2165,14 @@ void Engine::LogGamePackageSHA1Sums() const
 
 void Engine::GetLevelInfoObject()
 {
-	LevelInfo = UObject::Cast<ULevelInfo>(LevelPackage->GetUObject("LevelInfo", "LevelInfo0"));
+	// As in UE1, the level's LevelInfo is its first actor. A map can hold more than one:
+	// ExtremeDGen has LevelInfo1 and LevelInfo5, and its actors (the exit included) use LevelInfo5.
+	LevelInfo = nullptr;
+	if (ULevel* level = UObject::Cast<ULevel>(LevelPackage->GetUObject("Level", "MyLevel")))
+		if (!level->Actors.empty())
+			LevelInfo = UObject::TryCast<ULevelInfo>(level->Actors[0]);
+	if (!LevelInfo)
+		LevelInfo = UObject::Cast<ULevelInfo>(LevelPackage->GetUObject("LevelInfo", "LevelInfo0"));
 	if (LaunchInfo.ue1Version < 300) // Unknown when this changed
 	{
 		for (int grr = 1; !LevelInfo && grr < 20; grr++)
