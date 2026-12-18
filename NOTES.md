@@ -85,8 +85,22 @@ The app repository waits until the game is fully playable (the human, 2026-12-17
 - Version 36, same campaign script on the badge: all 9 level changes, 3 saves, loads, no crash. Pictures a second:
   Vortex2 7-12, NyLeve 4.7-13.7, Dig 6-9, Dug 13, Passage 7.5-13, Chizra 2.6-4.2 (logic 264-367 ms), Ceremony 7-8,
   Dark 8-12, Harobed 10-13, TerraLift 4.8 (drawing 178 ms).
-- To do: Chizra and NyLeve game logic (traces: the double setup per trace and the AABB sweep), TerraLift's drawing,
-  sound, music, the 27 s load, a screen when there is no game data.
+- Version 37, badge: TerraLift from its start 8.4-9.2 pictures a second, drawing 85 ms of which pixels 67 ms (the
+  178 ms was at the campaign's arrival point). Bluff from a fresh start loads (map 22 s) and plays at 4.2-5, tick
+  116-197 ms, 2.8 MB PSRAM free. Scripted campaign Terraniux to VeloraEnd (13 levels) went through; VeloraEnd to
+  Bluff ended in `std::bad_alloc`.
+- Version 38: sound and music. The engine's mixer works in float and double for each sample and keeps each sound
+  resampled as float; badge/Audio.cpp is a mixer of its own: WAVs read from their package when they first play
+  (1 MB cache), 8 and 16-bit integer mixing with linear steps, smpl loops, volume, pan and Doppler as
+  AudioPlayerDevice, a limiter. Music: libxmp-lite (submodule, MIT, -Os), the song read from its package; no music
+  when the largest PSRAM block is under twice the song plus 1.5 MB. 44 AppFS pages (42 before). PC: BADGE_WAV.
+- Version 39: SurrealEngine's Array allocated with malloc and threw bad_alloc at once, so the new_handler never gave
+  the mip cache back for the big level arrays (Bluff's BSP nodes are one 2.3 MB block). It now calls the handler, and
+  the handler also drops unplayed sound samples. Failed allocations are logged with the largest free block. PC: Bluff
+  takes 26.9 MB with its caches full (22 MB of live blocks), 27.4 MB when reached from VeloraEnd; after a level is
+  unloaded 9.7 MB stays (base 5.9 MB, the rest cached mips and sounds).
+- To do: the VeloraEnd to Bluff run on the badge with version 39; Chizra and NyLeve game logic (traces: the double
+  setup per trace and the AABB sweep), TerraLift's drawing, the 27 s load, a screen when there is no game data.
 
 ## Badge results (2026-12-17, DmDeathFan, 400x240, nobody at the badge)
 
@@ -309,6 +323,9 @@ SkyTown read 42 and 70 MB in 240 frames, because the camera jumps; walking
 must be measured on the SD card.
 
 ## Lessons for the skill
+- A container with its own malloc (SurrealEngine's Array) skips the new_handler: a cache that gives memory back from
+  the handler never sees those allocations fail. Call the handler and retry, as operator new does. Source:
+  SurrealEngine Utils/Array.h reserve (9474c5d7). Badge: to test. Belongs: storage-memory.md.
 - A UE1 map can hold more than one LevelInfo. The level's own is `Level->Actors[0]`, not the lowest-numbered
   `LevelInfoN` object; the wrong one has no `Game`, and script calls through `Level.Game` silently do nothing.
   Source: SurrealEngine Engine.cpp GetLevelInfoObject (7982d5c8). Badge: no (PC). Belongs: symptoms.md (a level exit
