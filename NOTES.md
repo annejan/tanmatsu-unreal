@@ -108,7 +108,10 @@ The app repository waits until the game is fully playable (the human, 2026-12-17
 - Version 41: every pawn probing SeePlayer checked every other living pawn (three traces each, every 0.2-0.4 s), and
   the monsters then reacted to each other. UE1 shows only bIsPlayer pawns. PC game tick: Chizra 54.8M to 3.8M
   instructions a frame, NyLeve 7.0M to 2.9M (and it no longer grows with the fly swarm). Campaign unchanged.
-- To do: Chizra and NyLeve game logic (traces: the double
+- Version 41, badge, Chizra (run-ch: god, 250 frames): 12.5 pictures a second, tick 39 ms, drawing 32 ms
+  (version 36: 2.5-4.4, tick 218-417 ms). Music plays (Chizra1, S3M). Mixing took 19.8% of core 1 with 7 voices and
+  the song: libxmp was all built with -Os. Version 42 builds its mixer with -O2 (44 pages still).
+- To do: mixing cost in version 42 (else 22050 Hz output or nearest-sample libxmp); Chizra and NyLeve game logic (traces: the double
   setup per trace and the AABB sweep), TerraLift's drawing, the 27 s load, a screen when there is no game data.
 
 ## Badge results (2026-12-17, DmDeathFan, 400x240, nobody at the badge)
@@ -334,7 +337,7 @@ must be measured on the SD card.
 ## Lessons for the skill
 - Profile the game tick by inclusive cost before speeding up its leaves: four rounds made Chizra's traces faster,
   while one call site (UPawn tick: each monster's SeePlayer check against each other pawn, which UE1 never did) was
-  most of them. Source: SurrealEngine UPawn_Tick.cpp (v41). Badge: to test. Belongs: symptoms/6-slow.md.
+  most of them. Source: SurrealEngine UPawn_Tick.cpp (v41). Badge: yes (Chizra 2.5-4.4 to 12.5 pictures a second). Belongs: symptoms/6-slow.md.
 - A container with its own malloc (SurrealEngine's Array) skips the new_handler: a cache that gives memory back from
   the handler never sees those allocations fail. Call the handler and retry, as operator new does. Source:
   SurrealEngine Utils/Array.h reserve (9474c5d7). Badge: yes (VeloraEnd to Bluff passes in version 39). Belongs: storage-memory.md.
