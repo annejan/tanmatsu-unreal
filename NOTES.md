@@ -129,6 +129,19 @@ The app repository waits until the game is fully playable (the human, 2026-12-17
 - To do: Chizra and NyLeve game logic (traces: the double
   setup per trace and the AABB sweep), TerraLift's drawing, the 27 s load, a screen when there is no game data.
 
+## Unreal Tournament (from 2026-12-18)
+
+The Steam GOTY edition (436), folder `/sd/ut`. The game picker in `main/main.c` shows when both games are on the card.
+
+- PC: deathmatch, domination, capture the flag, assault, the intro and the game's own menu run with bots, without
+  exceptions. The heap is 20 to 27 MB in a match (the badge has about 29.3 MB free at the start).
+- Version 46, badge, DM-Deck16][ with 5 bots, 100 s: 3.8 to 8.0 pictures a second, tick 65 to 632 ms, no crash, no blinks.
+- Version 47: `FindBestInventoryPath` did a path search for each item on the map, from the item back to the bot. One
+  search from the bot gives all distances. PC: game logic 9.2 M to 4.5 M instructions a frame. Badge: 5.8 to 12.0
+  pictures a second, tick 62 to 143 ms.
+- Version 48: deleted actors are freed (`PackageManager::FreeDeletedActors`, at 400 of them), and a timer gives one event
+  in a tick. The intro went from 42 MB and growing to 23 MB on the PC.
+
 ## Badge results (2026-12-17, DmDeathFan, 400x240, nobody at the badge)
 
 The tour: 16 places, 24 frames each, a full turn on each place. Averages per
@@ -413,3 +426,10 @@ must be measured on the SD card.
 - After a few levels the PSRAM has no big blocks left: read big objects from the file through a window, not into one buffer. Do not log the largest free block in a heartbeat: `heap_caps_get_largest_free_block()` walks the heap with interrupts off and the panel blinks light blue (next lesson). Source: ObjectStream.h. Badge: yes (`bad_alloc` going from Ceremony to Dark: a 6.36 MB level object read into one buffer; version 33 reads objects over 256 KB through a 64 KB window). Belongs: storage-memory.md.
 - To move double code to float, keep the double code and check each float result against it over a long scripted run first (counters to stderr), then remove the check. Source: TraceRayModel.cpp, TraceTest.cpp. Badge: no. Belongs: diagnostics.md.
 - To compare pictures of two builds, fix the frame time and run the old build twice first: the rest is noise. Source: Engine.cpp `BADGE_FRAME_TIME`. Badge: no. Belongs: diagnostics.md.
+- SurrealEngine never frees an actor before the level ends (`Engine.cpp` has `GC::Collect()` commented out): each shot and
+  effect stays. Watch the memory of a match over minutes, not only after the map load. A freed object needs its names
+  used again too, when names are never freed. Source: PackageManager.cpp `FreeDeletedActors`. Badge: no (PC). Belongs: storage-memory.md.
+- To test code that frees objects, make it run 40 times as often as in the game and build a 64-bit PC version with
+  `-fsanitize=address`. Source: `BADGE_DELETED`. Badge: no (PC). Belongs: diagnostics.md.
+- An event loop that catches up (`while (counter > rate)`) makes a slow machine slower: at 10 pictures a second a fast timer gives
+  many events a frame. Source: UActor.cpp `Tick`. Badge: no (PC). Belongs: symptoms/6-slow.md.

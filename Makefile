@@ -25,7 +25,7 @@ VARIANT_SDKCONFIG := ;sdkconfigs/release
 endif
 # PSRAM_CODE_KB=<n>: the engine's code runs from PSRAM (main/psram_code/), in a
 # build folder of its own.
-PSRAM_CODE_KB ?= 1408
+PSRAM_CODE_KB ?= 1472
 ifneq ($(PSRAM_CODE_KB), 0)
 VARIANT := $(VARIANT)-psram
 endif

@@ -36,7 +36,12 @@ unreal/
   Textures/
 ```
 
-Without them the app shows where the files go, and a key takes you back to
+Unreal Tournament (the Steam GOTY edition, version 436) also starts, from the
+folder `/ut` with the same five folders in it. It is new and less tested than
+Unreal: a match with five bots runs at 6 to 12 frames a second. With both
+games on the card, the app asks which one to start.
+
+Without game files the app shows where the files go, and a key takes you back to
 the launcher. The game keeps its settings and saved games in `/unreal` too,
 and writes a log there (`log.txt`).
 
