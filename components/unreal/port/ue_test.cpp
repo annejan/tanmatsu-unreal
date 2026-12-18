@@ -150,14 +150,19 @@ bool BadgeFrame(long long tick, long long draw)
 	{
 		static int64_t second;
 		static unsigned frames;
+		static uint64_t tickSum, drawSum, rasterSum, waitSum;
+		static uint32_t worst;
+		tickSum += tick; drawSum += draw; rasterSum += drawn.RasterTime; waitSum += drawn.WaitTime;
+		worst = std::max(worst, wall);
 		BadgeScript::AfterFrame();
 		ue_frames = ue_frames + 1;
 		tpk_crashlog_progress();
 		if (ue_frames % 16 == 0) vTaskDelay(1); // The idle task of this core
 		if (now - second >= 10000000)
 		{
-			if (second) tpk_sdlog_printf("UE play: %.1f frames a second, tick %.1f ms, draw %.1f ms (pixels %.1f, waiting %.1f), PSRAM %u free, least %u; internal %u; mips %u KB, purged %u\n", (ue_frames - frames) * 1e6 / (now - second),
-				tick / 1e3, draw / 1e3, drawn.RasterTime / 1e3, drawn.WaitTime / 1e3, (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM), (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_SPIRAM),
+			const double n = std::max(1u, ue_frames - frames);
+			if (second) tpk_sdlog_printf("UE play: %.1f frames a second, worst frame %.0f ms; average tick %.1f ms, draw %.1f ms (pixels %.1f, waiting %.1f); PSRAM %u free, least %u; internal %u; mips %u KB, purged %u\n", (ue_frames - frames) * 1e6 / (now - second),
+				worst / 1e3, tickSum / n / 1e3, drawSum / n / 1e3, rasterSum / n / 1e3, waitSum / n / 1e3, (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM), (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_SPIRAM),
 				(unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)(MipCache::Held / 1024), (unsigned)MipCache::Purges);
 			if (second)
 			{
@@ -173,6 +178,8 @@ bool BadgeFrame(long long tick, long long draw)
 			if (ue_script[0]) BadgeScript::ShowPlayer();
 			second = now;
 			frames = ue_frames;
+			tickSum = drawSum = rasterSum = waitSum = 0;
+			worst = 0;
 		}
 		return !ue_leaving;
 	}
@@ -284,7 +291,7 @@ static int Run(const char* folder, const char* map)
 			// A script error costs an exception, 100 ms and more: show the first ones, count all
 			static int lines;
 			if (line.Text.find("rror") != std::string::npos) { ScriptErrors++; lines = 8; }
-			if (line.Text.find("Missing game file") != std::string::npos || line.Text.find("could not load") != std::string::npos || line.Text.find("Saved game") != std::string::npos || line.Text.find("Saving error") != std::string::npos || line.Text.find("Unloaded") == 0 || line.Text.find("usic") != std::string::npos)
+			if (line.Text.find("Missing game file") != std::string::npos || line.Text.find("could not load") != std::string::npos || line.Text.find("Saved game") != std::string::npos || line.Text.find("Saving error") != std::string::npos || line.Text.find("Unloaded") == 0 || line.Text.find("Freed") == 0 || line.Text.find("usic") != std::string::npos)
 			{
 				tpk_sdlog_printf("UE log %s: %s\n", line.Source.c_str(), line.Text.c_str());
 				return;
