@@ -265,6 +265,25 @@ double TraceTester::CylinderActorTrace(const dvec3& origin, double tmin, const d
 	if (actor->Brush()) // Ignore brushes for now
 		return tmax;
 
+#ifdef SURREAL_BADGE
+	{
+		// The P4 does double in software (ROM calls): first a test in float, with a margin,
+		// that the segment comes near the cylinder at all. Most do not.
+		const vec3 o = vec3(origin), d = vec3(dirNormalized), c = actor->Location();
+		const float r = actor->CollisionRadius() + (float)cylinderRadius + 2.0f;
+		const float h = actor->CollisionHeight() + (float)cylinderHeight + 2.0f;
+		const float t0 = (float)tmin, t1 = (float)tmax;
+		const float z0 = o.z + d.z * t0, z1 = o.z + d.z * t1;
+		if (std::max(z0, z1) < c.z - h || std::min(z0, z1) > c.z + h)
+			return tmax;
+		const float px = c.x - o.x, py = c.y - o.y, dd = d.x * d.x + d.y * d.y;
+		const float t = std::clamp(dd > 0.0f ? (px * d.x + py * d.y) / dd : t0, t0, t1);
+		const float ex = o.x + d.x * t - c.x, ey = o.y + d.y * t - c.y;
+		if (ex * ex + ey * ey > r * r)
+			return tmax;
+	}
+#endif
+
 	dvec3 center = to_dvec3(actor->Location());
 	double height = actor->CollisionHeight();
 	double radius = actor->CollisionRadius();

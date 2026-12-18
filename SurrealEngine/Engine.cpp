@@ -733,8 +733,7 @@ void Engine::UnloadMap()
 	render->Device->Flush(false);
 	MipCache::CloseFiles();
 #endif
-	if (LevelPackage && LevelPackage != EntryLevelPackage)
-		packages->UnloadPackage(LevelPackage);
+	Package* oldPackage = LevelPackage != EntryLevelPackage ? LevelPackage : nullptr;
 
 	LevelPackage = nullptr;
 	Level = nullptr;
@@ -744,10 +743,29 @@ void Engine::UnloadMap()
 	dxRootWindow = nullptr;
 	viewport->Actor() = nullptr;
 
+#ifdef SURREAL_BADGE
+	CameraActor = nullptr;
+	PathActor = nullptr;
+	PlayerBspNode = nullptr;
+	render->Mesh = {};
+	if (oldPackage)
+	{
+		std::set<Package*> dying = packages->UnusedPackages(oldPackage, EntryLevelPackage);
+		dying.insert(oldPackage);
+		for (Package* package : dying)
+			audiodev->ForgetPackage(package);
+		size_t before = GC::GetStats().memoryUsage;
+		packages->FreePackages(dying);
+		LogMessage("Unloaded " + std::to_string(dying.size()) + " packages, " + std::to_string((before - GC::GetStats().memoryUsage) / 1024) + " KB of objects");
+	}
+#else
+	if (oldPackage)
+		packages->UnloadPackage(oldPackage);
 	// GC::Collect();
+#endif
 }
 
-void Engine::LoadMap(const UnrealURL& url, const std::map<std::string, std::string>& travelInfo)
+void Engine::LoadMap(UnrealURL url, std::map<std::string, std::string> travelInfo)
 {
 	ClientTravelInfo.URL.Clear();
 
@@ -1148,7 +1166,14 @@ float Engine::CalcTimeElapsed()
 
 	uint64_t deltaTime = currentTime - lastTime;
 	lastTime = currentTime;
+#ifdef SURREAL_BADGE
+	// Slower than 10 pictures a second, the game slows down. Without this a slow picture means a
+	// longer step, and some levels (NyLeve's swarms of flies) need far more work for a longer step:
+	// 0.4 pictures a second and less.
+	return clamp(deltaTime / 1'000'000.0f, 0.0f, 0.1f);
+#else
 	return clamp(deltaTime / 1'000'000.0f, 0.0f, 1.0f);
+#endif
 }
 
 std::string Engine::ParseClassName(std::string className)

@@ -8,6 +8,7 @@
 #include "Packages/Engine/Actors/Brush/UMover.h"
 #include "Packages/Engine/Actors/Info/ULevelInfo.h"
 #include "Packages/Engine/Actors/Inventory/UWeapon.h"
+#include "Packages/Engine/Actors/NavigationPoint/UTeleporter.h"
 #include "Packages/Engine/Actors/Pawn/UPlayerPawn.h"
 #include "Packages/Engine/Resources/Level/ULevel.h"
 #include "Packages/Engine/UViewport.h"
@@ -16,6 +17,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <set>
 #include <vector>
 
 void (*BadgeScript::Log)(const char* line);
@@ -42,7 +44,9 @@ bool BadgeScript::Load(const char* file, const std::string& picturePrefix)
 	while (fgets(line, sizeof(line), f))
 	{
 		more[0] = 0;
-		if (sscanf(line, "%d %15s %63s %63s", &frame, what, key, more) < 3) continue;
+		int rest = 0;
+		if (sscanf(line, "%d %15s %n%63s %63s", &frame, what, &rest, key, more) < 3) continue;
+		if (!strcmp(what, "exec")) { line[strcspn(line, "\r\n")] = 0; Steps.push_back({ frame, what, line + rest, 0, 0 }); continue; }
 		if (!strcmp(what, "tap")) { Steps.push_back({ frame, "down", key, 0, 0 }); Steps.push_back({ frame + 2, "up", key, 0, 0 }); }
 		else Steps.push_back({ frame, what, key, atoi(key), atoi(more) });
 	}
@@ -71,6 +75,34 @@ static void Lift(int number)
 	CallEvent(m, "Trigger", { ExpressionValue::ObjectValue(player), ExpressionValue::ObjectValue(player) });
 }
 
+// Through the first exit to a level where the player has not been
+static void Exit()
+{
+	static std::set<std::string> visited;
+	auto plain = [](std::string map) {
+		map = map.substr(map.find_last_of("/\\") + 1);
+		map = map.substr(0, map.find_first_of(".#?"));
+		for (char& c : map) c = (char)tolower(c);
+		return map;
+	};
+	visited.insert(plain(engine->LevelInfo->URL.Map));
+	UPlayerPawn* player = engine->viewport->Actor();
+	for (UActor* a : engine->Level->Actors)
+	{
+		UTeleporter* t = UObject::TryCast<UTeleporter>(a);
+		if (!t || !player) continue;
+		const std::string url = t->URL();
+		const size_t end = url.find_first_of("#/");
+		if (end == std::string::npos || end == 0 || visited.count(plain(url.substr(0, end)))) continue;
+		bool moved = player->SetLocation(t->Location());
+		Print("EXIT %s (%s) to %s moved %d", t->Name.ToString().c_str(), t->Class->Name.ToString().c_str(), url.c_str(), (int)moved);
+		t->bEnabled() = true;
+		CallEvent(t, "Touch", { ExpressionValue::ObjectValue(player) });
+		return;
+	}
+	Print("EXIT none to a new level");
+}
+
 void BadgeScript::AfterFrame()
 {
 	if (Shot.empty()) return;
@@ -84,6 +116,14 @@ void BadgeScript::Run(int frame)
 	{
 		const Step& s = Steps[Next];
 		if (s.What == "lift") Lift(s.X);
+		else if (s.What == "exit") Exit();
+		else if (s.What == "exec")
+		{
+			uint32_t bits = 0;
+			BitfieldBool result; result.Ptr = &bits; result.Mask = 1;
+			engine->ConsoleCommand(engine->viewport->Actor(), s.Key, result);
+			Print("EXEC %s found %d", s.Key.c_str(), (int)(bits != 0));
+		}
 		else if (s.What == "shot") Shot = s.Key;
 		else if (s.What == "quit") engine->quit = true;
 		else if (s.What == "mouse") BadgeInput::Mouse(s.X, s.Y);

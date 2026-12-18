@@ -1,6 +1,7 @@
 // Headless test program: loads a map, runs frames, prints heap and work, saves pictures.
 //   badge-unreal <game folder> <map> <frames> [picture prefix]
 #include "Precomp.h"
+#include "Utils/Logger.h"
 #include "Engine.h"
 #include "GameFolder.h"
 #include "LauncherSettings.h"
@@ -109,6 +110,7 @@ int main(int argc, char** argv)
 	BadgeScript::Log = [](const char* line) { fprintf(stderr, "%s\n", line); };
 	if (getenv("BADGE_KEYS")) BadgeInput::Poll = [] { BadgeScript::Run(FrameNo); };
 	if (getenv("BADGE_KEYS") && !BadgeScript::Load(getenv("BADGE_KEYS"), Prefix)) fprintf(stderr, "KEYS: no file\n");
+	if (getenv("BADGE_LOG")) Logger::Get()->SetCallback([](const LogMessageLine& line) { fprintf(stderr, "LOG %s: %s\n", line.Source.c_str(), line.Text.c_str()); });
 	if (argc < 4) { fprintf(stderr, "usage: %s <game folder> <map> <frames> [picture prefix]\n", argv[0]); return 2; }
 	Frames = atoi(argv[3]);
 	SoftRenderDevice::SecondCore = getenv("BADGE_SECOND_CORE") != nullptr;

@@ -117,3 +117,35 @@ void GC::Sweep()
 		}
 	}
 }
+
+void GC::Free(bool (*dead)(GCObject* obj, void* data), void* data)
+{
+	// Take them all out of the list first: a destructor may look at another object that goes
+	GCAllocation* freelist = nullptr;
+	GCAllocation** link = &allocations;
+	while (GCAllocation* cur = *link)
+	{
+		if (dead(cur->object(), data))
+		{
+			*link = cur->allocklistNext;
+			cur->marklistNext = freelist;
+			freelist = cur;
+			stats.memoryUsage -= cur->memsize;
+			stats.numObjects--;
+		}
+		else
+		{
+			link = &cur->allocklistNext;
+		}
+	}
+
+	for (GCAllocation* cur = freelist; cur; cur = cur->marklistNext)
+		cur->object()->~GCObject();
+
+	while (freelist)
+	{
+		GCAllocation* cur = freelist;
+		freelist = cur->marklistNext;
+		free(cur);
+	}
+}

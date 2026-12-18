@@ -423,6 +423,157 @@ void PackageManager::UnloadPackage(Package* package)
 	}
 }
 
+// The garbage collector can not do this: it does not know the objects that only C++ code points to.
+// It calls found(slot) for each object a property points to.
+template<typename F>
+static void ForObjects(UProperty* prop, void* data, F& found)
+{
+	if (prop->ValueType != ExpressionValueType::ValueObject && prop->ValueType != ExpressionValueType::ValueStruct && prop->ValueType != ExpressionValueType::ValueArray)
+		return;
+
+	for (int i = 0; i < prop->ArrayDimension; i++)
+	{
+		void* element = prop->GetElement(data, i);
+		if (prop->ValueType == ExpressionValueType::ValueObject)
+		{
+			UObject*& obj = *static_cast<UObject**>(element);
+			if (obj)
+				found(obj);
+		}
+		else if (auto structprop = UObject::TryCast<UStructProperty>(prop))
+		{
+			if (structprop->Struct)
+				for (UProperty* member : structprop->Struct->Properties)
+					ForObjects(member, static_cast<uint8_t*>(element) + member->DataOffset.DataOffset, found);
+		}
+		else if (auto arrayprop = UObject::TryCast<UArrayProperty>(prop))
+		{
+			ScriptArray* array = static_cast<ScriptArray*>(element);
+			for (size_t j = 0; j < array->GetSize(); j++)
+				ForObjects(arrayprop->Inner, array->GetItem(j), found);
+		}
+	}
+}
+
+template<typename F>
+static void ForObjects(UObject* obj, F& found)
+{
+	UClass* cls = obj->PropertyData.Class;
+	if (cls && obj->PropertyData.Data)
+	{
+		for (UProperty* prop : cls->Properties)
+			if (prop->DataOffset.DataOffset + prop->ArraySize() <= obj->PropertyData.Size)
+				ForObjects(prop, obj->PropertyData.Ptr(prop), found);
+	}
+	if (UMesh* mesh = dynamic_cast<UMesh*>(obj))
+		for (UTexture*& texture : mesh->Textures)
+			if (texture)
+				found(reinterpret_cast<UObject*&>(texture));
+}
+
+void PackageManager::FreePackages(const std::set<Package*>& dying)
+{
+	for (Package* package : dying)
+		UnloadPackage(package);
+
+	for (GCObject* gcobj : GC::GetObjects())
+	{
+		UObject* obj = dynamic_cast<UObject*>(gcobj);
+		if (!obj)
+			continue;
+
+		if (!dying.count(obj->package))
+		{
+			auto clear = [&](UObject*& ref) { if (dying.count(ref->package)) ref = nullptr; };
+			ForObjects(obj, clear);
+			continue;
+		}
+
+		obj->StateFrame.reset(); // Its variables need the function, which may go before the object
+		UClass* cls = obj->PropertyData.Class;
+		if (cls && obj->PropertyData.Data)
+		{
+			for (UProperty* prop : cls->Properties)
+				if (prop->DataOffset.DataOffset + prop->ArraySize() <= obj->PropertyData.Size)
+					prop->DestructArray(obj->PropertyData.Ptr(prop)); // The strings and arrays in it. PropertyDataBlock does not do this
+		}
+	}
+
+	for (auto it = packages.begin(); it != packages.end();)
+		it = dying.count(it->second.get()) ? packages.erase(it) : std::next(it);
+
+	GC::Free([](GCObject* gcobj, void* data)
+	{
+		auto& dying = *static_cast<const std::set<Package*>*>(data);
+		if (Package* package = dynamic_cast<Package*>(gcobj))
+			return dying.count(package) != 0;
+		UObject* obj = dynamic_cast<UObject*>(gcobj);
+		return obj && dying.count(obj->package) != 0;
+	}, const_cast<std::set<Package*>*>(&dying));
+}
+
+std::set<Package*> PackageManager::UnusedPackages(Package* level, Package* entry)
+{
+	// Packages of textures, sounds and music: nothing of their own runs. Code packages stay.
+	std::set<Package*> unused;
+	std::map<NameString, Package*> byName;
+	for (auto& it : packages)
+	{
+		Package* package = it.second.get();
+		if (!package)
+			continue;
+		byName[it.first] = package;
+		bool code = it.first == "Transient" || it.first == "Core" || it.first == "Engine";
+		for (UObject* obj : package->ExportObjects)
+			code = code || dynamic_cast<UField*>(obj);
+		if (!code)
+			unused.insert(package);
+	}
+
+	std::vector<Package*> kept;
+	auto keep = [&](Package* package) {
+		if (package && unused.erase(package))
+			kept.push_back(package);
+	};
+
+	// What compiled code may ask for: the packages that the kept ones import
+	auto imports = [&](Package* package) {
+		for (const ImportTableEntry& entry : package->ImportTable)
+			if (entry.ObjOuter == 0)
+			{
+				auto found = byName.find(package->GetName(entry.ObjName));
+				if (found != byName.end())
+					keep(found->second);
+			}
+	};
+	if (entry)
+		imports(entry);
+	for (auto& it : byName)
+		if (!unused.count(it.second))
+			imports(it.second);
+
+	// What scripts point to now
+	auto refer = [&](UObject*& obj) { keep(obj->package); };
+	for (GCObject* gcobj : GC::GetObjects())
+	{
+		UObject* obj = dynamic_cast<UObject*>(gcobj);
+		if (obj && obj->package != level && !unused.count(obj->package))
+			ForObjects(obj, refer);
+	}
+
+	// And what the kept ones point to
+	while (!kept.empty())
+	{
+		Package* package = kept.back();
+		kept.pop_back();
+		imports(package);
+		for (UObject* obj : package->ExportObjects)
+			if (obj)
+				ForObjects(obj, refer);
+	}
+	return unused;
+}
+
 void PackageManager::CloseStreams()
 {
 	openStreams.clear();

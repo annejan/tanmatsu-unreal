@@ -88,6 +88,7 @@ public:
 	}
 
 	static void Collect();
+	static void Free(bool (*dead)(GCObject* obj, void* data), void* data); // Nothing may point to these objects anymore
 	static GCStats GetStats();
 	static GCObjectList GetObjects();
 

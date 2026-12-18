@@ -545,6 +545,12 @@ void USurrealAudioDevice::StopSounds()
 	m_Viewport = nullptr;
 }
 
+void USurrealAudioDevice::ForgetPackage(Package* package)
+{
+	if (CurrentSong && CurrentSong->package == package)
+		CurrentSong = nullptr;
+}
+
 void USurrealAudioDevice::BreakpointTriggered()
 {
 	if (m_Device)

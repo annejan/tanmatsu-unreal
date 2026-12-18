@@ -47,6 +47,10 @@ void Logger::LogMessage(const std::string& message)
 			Log.push_back(std::move(line));
 			if (printLogDebugger)
 				printLogDebugger(Log.back());
+#ifdef SURREAL_BADGE
+			if (Log.size() > 100) // A script that fails in each frame must not fill the memory
+				Log.pop_front();
+#endif
 		}
 	}
 	else
@@ -59,6 +63,10 @@ void Logger::LogMessage(const std::string& message)
 			Log.push_back(std::move(line));
 			if (printLogDebugger)
 				printLogDebugger(Log.back());
+#ifdef SURREAL_BADGE
+			if (Log.size() > 100) // A script that fails in each frame must not fill the memory
+				Log.pop_front();
+#endif
 		}
 	}
 }

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <set>
+
 #include "GC/GC.h"
 #include "Package.h"
 #include "IniFile.h"
@@ -58,6 +60,8 @@ public:
 
 	Package* LoadMap(const std::string& path);
 	void UnloadPackage(Package* package);
+	void FreePackages(const std::set<Package*>& dying); // With all their objects. Clears what scripts still have of them
+	std::set<Package*> UnusedPackages(Package* level, Package* entry); // Packages of content that only that level used
 
 	void CloseStreams();
 

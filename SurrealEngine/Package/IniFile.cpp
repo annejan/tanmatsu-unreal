@@ -236,7 +236,6 @@ void IniFile::UpdateFile(const std::string& filename)
 
 	Array<KeyOccurance> keyOccurrances;
 
-	bool key_has_brackets = false;
 	std::string ini_value;			// Value read from the ini file
 
 	for (auto line_it = lines.begin() ; line_it != lines.end() ; line_it++)
@@ -300,20 +299,12 @@ void IniFile::UpdateFile(const std::string& filename)
 			if (equal_pos != std::string::npos)
 			{
 				std::string key = line.substr(0, equal_pos);
-				std::string key_without_brackets = key; // Will differ from key if the said key contains brackets
 				std::string value_from_file = line.substr(equal_pos + 1);
 
-				size_t left_bracket_pos = key.find('['),
-					   right_bracket_pos = key.find(']');
-
-				int bracket_index = 0;
-
-				if (left_bracket_pos != std::string::npos && right_bracket_pos != std::string::npos && left_bracket_pos < right_bracket_pos)
-				{
-					bracket_index = Convert::to_int32(key.substr(left_bracket_pos, right_bracket_pos - left_bracket_pos + 1));
-					key_without_brackets = key.substr(0, left_bracket_pos);
-					key_has_brackets = true;
-				}
+				// Brackets are part of the name, as when the file is read. So are spaces, but not those at the end.
+				while (!key.empty() && (key.back() == ' ' || key.back() == '\t'))
+					key.pop_back();
+				value_from_file.erase(0, std::min(value_from_file.find_first_not_of(" \t"), value_from_file.size()));
 
 				// If the key don't have any brackets, check if we encountered the said key before
 				// If we did, then get the next index from it, else add the key we found to the database
@@ -322,7 +313,7 @@ void IniFile::UpdateFile(const std::string& filename)
 
 				for (auto& keyOccurrance : keyOccurrances)
 				{
-					if (keyOccurrance.keyName == key_without_brackets)
+					if (keyOccurrance.keyName == key)
 					{
 						keyOccurrance.currentIndex++;
 						occurance_found = true;
@@ -339,10 +330,7 @@ void IniFile::UpdateFile(const std::string& filename)
 				}
 
 				// Read and compare the value of the current line
-				if (key_has_brackets)
-					ini_value = current_section->GetValue(key_without_brackets, "", bracket_index);
-				else
-					ini_value = current_section->GetValue(key, "", occurance_found ? keyOccurrances[found_index].currentIndex : 0);
+				ini_value = current_section->GetValue(key, "", occurance_found ? keyOccurrances[found_index].currentIndex : 0);
 				
 				// Update the current line if the value differs
 				if (value_from_file != ini_value)

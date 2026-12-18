@@ -136,6 +136,8 @@ public:
 	Array& operator=(std::initializer_list<value_type> ilist)
 	{
 		clear();
+		if (ilist.size() == 0)
+			shrink_to_fit(); // "array = {}" ends up here, not in the move assignment: give the memory back
 		reserve(ilist.size());
 		for (auto& v : ilist)
 		{

@@ -17,8 +17,15 @@ PackageWriter::PackageWriter(Package* package) : Source(package)
 
 void PackageWriter::Save(UObject* packageObject, std::string filename)
 {
+#ifdef SURREAL_BADGE
+	// Only what the saved object reaches goes into the file, and that is loaded below.
+	// LoadAll would load the editor brushes of a map too: 2 MB and more that then stay.
+	if (!packageObject)
+		Source->LoadAll();
+#else
 	// Everything must be loaded
 	Source->LoadAll();
+#endif
 
 	if (filename.empty())
 		filename = Source->GetPackageFilePath();
@@ -145,6 +152,9 @@ void PackageWriter::WriteObjects(UObject* packageObject, PackageStreamWriter* st
 	while (i < ExportTable.size())
 	{
 		ExportTable[i].ObjOffset = stream->Tell();
+#ifdef SURREAL_BADGE
+		ExportObjects[i]->LoadNow();
+#endif
 		ExportObjects[i]->Save(stream);
 		ExportTable[i].ObjSize = stream->Tell() - ExportTable[i].ObjOffset;
 		i++;

@@ -7,6 +7,8 @@
 //   <frame> type <text>
 //   <frame> lift <number>         stands on that mover of the level and sets it off
 //   <frame> shot <name>           saves the picture as <prefix><name>.ppm
+//   <frame> exit -                through the first exit to a level the script has not been in
+//   <frame> exec <command>        a console command, such as god
 //   <frame> quit -
 namespace BadgeScript
 {
