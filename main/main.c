@@ -26,6 +26,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "nvs_flash.h"
+#include "tpk_audio.h"
 #include "tpk_crashlog.h"
 #include "tpk_display.h"
 #include "tpk_profiler.h"
@@ -81,6 +82,7 @@ void ue_leave(const char* why) {
     vTaskDelay(pdMS_TO_TICKS(200));
     // Last: a restart while the PPA works hangs the badge (tanmatsu-halflife build 35)
     tpk_display_present_wait_ms(500);
+    tpk_audio_stop();  // A restart while I2S plays can leave the badge on a light-blue screen
     ue_input_stop();
     run_magic = 0;
     bsp_device_restart_to_launcher();

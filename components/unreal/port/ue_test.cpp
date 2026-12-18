@@ -14,6 +14,7 @@
 #include "GameWindow.h"
 #include "BadgeStats.h"
 #include "MipCache.h"
+#include "BadgeAudio.h"
 #include "SoftRenderDevice.h"
 #include "Utils/CommandLine.h"
 #include "Utils/Logger.h"
@@ -33,10 +34,13 @@
 #include "esp_freertos_hooks.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "tpk_audio.h"
 #include "tpk_crashlog.h"
 #include "tpk_display.h"
 #include "tpk_profiler.h"
 #include "tpk_sdlog.h"
+
+static std::atomic<uint32_t> SoundUs; // Time in the mixer since the last heartbeat
 #include "ue_port.h"
 
 extern "C" { volatile unsigned ue_frames; bool ue_profile_drawing; }
@@ -153,6 +157,14 @@ bool BadgeFrame(long long tick, long long draw)
 			if (second) tpk_sdlog_printf("UE play: %.1f frames a second, tick %.1f ms, draw %.1f ms (pixels %.1f, waiting %.1f), PSRAM %u free, least %u, largest %u; internal %u; mips %u KB, purged %u\n", (ue_frames - frames) * 1e6 / (now - second),
 				tick / 1e3, draw / 1e3, drawn.RasterTime / 1e3, drawn.WaitTime / 1e3, (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM), (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_SPIRAM),
 				(unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM), (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)(MipCache::Held / 1024), (unsigned)MipCache::Purges);
+			if (second)
+			{
+				int voices = 0, kilobytes = 0;
+				uint32_t busy = 0;
+				BadgeAudio::Stats(voices, kilobytes, busy);
+				const uint32_t mixUs = SoundUs.exchange(0);
+				tpk_sdlog_printf("UE sound: %d voices, %d KB of samples, mixing %.1f%% of core 1\n", voices, kilobytes, mixUs * 100.0 / (now - second));
+			}
 			if (ue_script[0]) BadgeScript::ShowPlayer();
 			second = now;
 			frames = ue_frames;
@@ -230,6 +242,14 @@ static int Run(const char* folder, const char* map)
 	if ((!Times && !Playing) || !Pictures[0] || !Pictures[1] || tpk_display_init(400, 240) != ESP_OK) { tpk_sdlog_printf("UE no memory for the test\n"); return 1; }
 	FindPanelBuffers();
 	setenv("HOME", folder, 1);
+	// The sound: a task on core 1 pulls from the mixer
+	BadgeAudio::Rate = TPK_AUDIO_SAMPLE_RATE;
+	tpk_audio_start([](int16_t* samples, int frames)
+	{
+		const int64_t t = esp_timer_get_time();
+		BadgeAudio::Fill(samples, frames);
+		SoundUs += (uint32_t)(esp_timer_get_time() - t);
+	});
 	SoftRenderDevice::SecondCore = true;
 	SoftRenderDevice::Present = [](uint16_t* picture)
 	{
@@ -249,7 +269,7 @@ static int Run(const char* folder, const char* map)
 			// A script error costs an exception, 100 ms and more: show the first ones, count all
 			static int lines;
 			if (line.Text.find("rror") != std::string::npos) { ScriptErrors++; lines = 8; }
-			if (line.Text.find("Missing game file") != std::string::npos || line.Text.find("could not load") != std::string::npos || line.Text.find("Saved game") != std::string::npos || line.Text.find("Saving error") != std::string::npos || line.Text.find("Unloaded") == 0)
+			if (line.Text.find("Missing game file") != std::string::npos || line.Text.find("could not load") != std::string::npos || line.Text.find("Saved game") != std::string::npos || line.Text.find("Saving error") != std::string::npos || line.Text.find("Unloaded") == 0 || line.Text.find("usic") != std::string::npos)
 			{
 				tpk_sdlog_printf("UE log %s: %s\n", line.Source.c_str(), line.Text.c_str());
 				return;

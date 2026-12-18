@@ -17,3 +17,17 @@ path = "tools/scout/surrealengine-9eca164-scout.patch"
 precedence = "override"
 SPDX-FileCopyrightText = ["2021-2026 Magnus Norddahl, Lupert Everett and contributors", "2026 Anne Jan Brouwer"]
 SPDX-License-Identifier = "Zlib"
+
+# libxmp, a git submodule: https://github.com/libxmp/libxmp
+[[annotations]]
+path = "components/libxmp/libxmp/**"
+precedence = "closest"
+SPDX-FileCopyrightText = "1996-2026 Claudio Matsuoka and Hipolito Carraro Jr"
+SPDX-License-Identifier = "MIT"
+
+# The libxmp ESP-IDF component glue, from tanmatsu-supaplex
+[[annotations]]
+path = "components/libxmp/CMakeLists.txt"
+precedence = "closest"
+SPDX-FileCopyrightText = "2026 Anne Jan Brouwer"
+SPDX-License-Identifier = "MIT"
