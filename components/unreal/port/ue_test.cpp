@@ -242,6 +242,14 @@ static int Run(const char* folder, const char* map)
 	if ((!Times && !Playing) || !Pictures[0] || !Pictures[1] || tpk_display_init(400, 240) != ESP_OK) { tpk_sdlog_printf("UE no memory for the test\n"); return 1; }
 	FindPanelBuffers();
 	setenv("HOME", folder, 1);
+	// Each allocation that fails, before the new_handler gives back cached memory: its size and the largest free block
+	heap_caps_register_failed_alloc_callback([](size_t size, uint32_t caps, const char* function)
+	{
+		static int logged;
+		if (logged++ < 20)
+			tpk_sdlog_printf("UE alloc of %u bytes failed (caps 0x%x); PSRAM %u free, largest %u\n", (unsigned)size, (unsigned)caps,
+				(unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM));
+	});
 	// The sound: a task on core 1 pulls from the mixer
 	BadgeAudio::Rate = TPK_AUDIO_SAMPLE_RATE;
 	tpk_audio_start([](int16_t* samples, int frames)
