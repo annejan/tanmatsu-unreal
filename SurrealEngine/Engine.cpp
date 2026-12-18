@@ -748,6 +748,14 @@ void Engine::UnloadMap()
 #endif
 	Package* oldPackage = LevelPackage != EntryLevelPackage ? LevelPackage : nullptr;
 
+	// The entry level stays, and goes on ticking. The player does not: it gets a new pawn in the next map.
+	if (Level && Level == EntryLevel && viewport->Actor())
+	{
+		UPlayerPawn* pawn = viewport->Actor();
+		pawn->Player() = nullptr;
+		pawn->Destroy();
+	}
+
 	LevelPackage = nullptr;
 	Level = nullptr;
 	LevelInfo = nullptr;
@@ -1114,7 +1122,8 @@ void Engine::LoginPlayer()
 	CallEvent(pawn, EventName::TravelPreAccept);
 
 	Array<UObject*> acceptedObjects;
-	if (actorActuallySpawned && ClientTravelInfo.TravelType == ETravelType::TRAVEL_Relative)
+	// Unreal Tournament's ladder takes its LadderInventory along with an absolute travel
+	if (actorActuallySpawned && (ClientTravelInfo.TravelType == ETravelType::TRAVEL_Relative || ClientTravelInfo.TransferItems))
 	{
 		std::string playerName = url.GetOption("Name");
 		if (playerName.empty())

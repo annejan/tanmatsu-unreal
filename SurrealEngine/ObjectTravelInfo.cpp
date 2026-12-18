@@ -3,6 +3,7 @@
 #include "ObjectTravelInfo.h"
 #include "Packages/Core/UClass.h"
 #include "Packages/Core/Properties/UObjectProperty.h"
+#include "Packages/Core/Properties/UClassProperty.h"
 #include "Packages/Engine/Actors/UActor.h"
 #include "Packages/Engine/Actors/Pawn/UPlayerPawn.h"
 #include "Engine.h"
@@ -32,6 +33,9 @@ std::string ActorTravelInfo::Create(UPlayerPawn* pawn, bool transferItems)
 			UObject* cur = processList[i];
 			for (UProperty* property : cur->GetAllTravelProperties())
 			{
+				if (UObject::TryCast<UClassProperty>(property)) // Travels as a name, not as an object
+					continue;
+
 				if (auto objProperty = UObject::TryCast<UObjectProperty>(property))
 				{
 					UObject** values = static_cast<UObject**>(cur->GetProperty(objProperty));
@@ -99,7 +103,11 @@ ActorTravelInfo::TravelObject ActorTravelInfo::CreateObject(UObject* travelObjec
 			{
 				UObject* value = static_cast<UObject**>(travelObject->GetProperty(objProperty))[j];
 				std::string name;
-				if (value)
+				if (value && UObject::TryCast<UClassProperty>(property))
+				{
+					name = value->package->GetPackageName().ToString() + "." + value->Name.ToString();
+				}
+				else if (value)
 				{
 					auto it = travelObjects.find(value);
 					if (it != travelObjects.end())
@@ -220,7 +228,13 @@ Array<UObject*> ActorTravelInfo::Accept(UPlayerPawn* pawn, const std::string& tr
 				if (auto objProperty = UObject::TryCast<UObjectProperty>(property))
 				{
 					UObject** objects = static_cast<UObject**>(acceptedObject->GetProperty(objProperty));
-					if (value != "None")
+					if (UObject::TryCast<UClassProperty>(property))
+					{
+						objects[j] = engine->packages->FindClass(value);
+						if (!objects[j])
+							LogMessage("Warning: could not find travel class: " + value);
+					}
+					else if (value != "None")
 					{
 						auto it = nameToObject.find(value);
 						if (it != nameToObject.end())

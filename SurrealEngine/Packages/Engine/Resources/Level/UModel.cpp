@@ -1,6 +1,7 @@
 
 #include "Precomp.h"
 #include "UModel.h"
+#include "Packages/Engine/Actors/Info/UZoneInfo.h"
 #include "UVectors.h"
 #include "UBspNodes.h"
 #include "UBspSurfs.h"
@@ -576,7 +577,7 @@ PointRegion UModel::FindRegion(const vec3& point, UZoneInfo* levelZoneInfo)
 		PointRegion region;
 		region.BspLeaf = 0;
 		region.ZoneNumber = 0;
-		region.Zone = engine->GetZoneActor(region.ZoneNumber);
+		region.Zone = levelZoneInfo;
 		return region;
 	}
 
@@ -609,7 +610,10 @@ PointRegion UModel::FindRegion(const vec3& point, UZoneInfo* levelZoneInfo)
 		}
 	}
 
-	region.Zone = engine->GetZoneActor(region.ZoneNumber);
+	// The zones of this model: the entry level ticks too, and its actors must not point into the current map
+	region.Zone = UObject::TryCast<UZoneInfo>(Zones[region.ZoneNumber].ZoneActor);
+	if (!region.Zone)
+		region.Zone = levelZoneInfo;
 	return region;
 }
 
