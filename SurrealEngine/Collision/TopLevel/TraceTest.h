@@ -34,5 +34,12 @@ private:
 	// Ray/plane hit trace
 	static bool RayPlaneTrace(const dvec3& rayOrigin, const dvec3& rayDirNormalized, const dvec3& planeOrigin, const dvec3& planeNormal, double& t);
 
+#ifdef SURREAL_BADGE
+	// The ray of Trace or TraceAnyHit in float, made once: converting double to float is a call on the P4
+	struct FloatRay { vec3 Origin, Dir; float Tmin, Tmax; } Ray;
+	void SetFloatRay(const dvec3& origin, double tmin, const dvec3& dir, double tmax) { Ray = { vec3(origin), vec3(dir), (float)tmin, (float)tmax }; }
+	static float CylinderActorTraceF(const FloatRay& ray, float cylinderHeight, float cylinderRadius, UActor* actor);
+#endif
+
 	friend class CollisionCommandlet;
 };

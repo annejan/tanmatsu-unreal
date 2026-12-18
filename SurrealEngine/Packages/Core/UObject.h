@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include "Package/ObjectStream.h"
 #include "Package/PackageStream.h"
 #include "Math/vec.h"
@@ -381,6 +382,28 @@ public:
 	template<typename T>
 	static T* TryCast(UObject* obj)
 	{
+#ifdef SURREAL_BADGE
+		// A dynamic_cast compares type names with strcmp on the P4: 12% of the game logic in
+		// Chizra. Its result depends only on the object's vtable, so keep the last few per type:
+		// one word each (both cores use it), the vtable, its low bit set when the cast fails.
+		// Not thread_local: static constructors run before there are tasks.
+		if (!obj)
+			return nullptr;
+		static std::atomic<uintptr_t> cache[8];
+		const uintptr_t vtable = *reinterpret_cast<const uintptr_t*>(obj);
+		std::atomic<uintptr_t>& entry = cache[(vtable >> 3) & 7];
+		const uintptr_t known = entry.load(std::memory_order_relaxed);
+		if (known == vtable)
+			return reinterpret_cast<T*>(obj); // Offset 0: only those are kept
+		if (known == (vtable | 1))
+			return nullptr;
+		T* result = dynamic_cast<T*>(obj);
+		if (!result)
+			entry.store(vtable | 1, std::memory_order_relaxed);
+		else if (reinterpret_cast<void*>(result) == reinterpret_cast<void*>(obj))
+			entry.store(vtable, std::memory_order_relaxed);
+		return result;
+#endif
 		try
 		{
 			return dynamic_cast<T*>(obj);

@@ -25,6 +25,9 @@ CollisionHitList TraceTester::Trace(const vec3& from, const vec3& to, float heig
 
 	float margin = 1.0f;
 	tmax += margin;
+#ifdef SURREAL_BADGE
+	SetFloatRay(origin, tmin, direction, tmax);
+#endif
 
 	CollisionHitList hits;
 
@@ -135,6 +138,9 @@ bool TraceTester::TraceAnyHit(vec3 from, vec3 to, UActor* tracingActor, bool tra
 
 	float margin = 1.0f;
 	tmax += margin;
+#ifdef SURREAL_BADGE
+	SetFloatRay(origin, tmin, direction, tmax);
+#endif
 
 	CollisionHitList hits;
 
@@ -266,7 +272,12 @@ void TraceTester::TraceActor(UActor* actor, const dvec3& origin, double tmin, co
 		if (!traceActors || visibilityOnly)
 			return;
 
+#ifdef SURREAL_BADGE
+		const float tf = CylinderActorTraceF(Ray, (float)height, (float)radius, actor);
+		double t = tf < Ray.Tmax ? (double)tf : tmax;
+#else
 		double t = CylinderActorTrace(origin, tmin, dirNormalized, tmax, height, radius, actor);
+#endif
 		if (t < tmax)
 		{
 			dvec3 hitpos = origin + dirNormalized * t;
@@ -504,6 +515,36 @@ static float RayCylinderTraceF(const vec3& rayOrigin, const vec3& rayDirNormaliz
 	}
 	t = std::min(t0, t1);
 	return t;
+}
+#endif
+
+#ifdef SURREAL_BADGE
+float TraceTester::CylinderActorTraceF(const FloatRay& ray, float cylinderHeight, float cylinderRadius, UActor* actor)
+{
+	if (actor->Brush()) // Ignore brushes for now
+		return ray.Tmax;
+
+	// First a test with a margin that the segment comes near the cylinder at all. Most do not.
+	const vec3& o = ray.Origin;
+	const vec3& d = ray.Dir;
+	const vec3 c = actor->Location();
+	const float r = actor->CollisionRadius() + cylinderRadius + 2.0f;
+	const float h = actor->CollisionHeight() + cylinderHeight + 2.0f;
+	const float t0 = ray.Tmin, t1 = ray.Tmax;
+	const float z0 = o.z + d.z * t0, z1 = o.z + d.z * t1;
+	if (std::max(z0, z1) < c.z - h || std::min(z0, z1) > c.z + h)
+		return t1;
+	const float px = c.x - o.x, py = c.y - o.y, dd = d.x * d.x + d.y * d.y;
+	const float tc = std::clamp(dd > 0.0f ? (px * d.x + py * d.y) / dd : t0, t0, t1);
+	const float ex = o.x + d.x * tc - c.x, ey = o.y + d.y * tc - c.y;
+	if (ex * ex + ey * ey > r * r)
+		return t1;
+
+	// Relative to the actor, so that the numbers stay small
+	const bool cylinder = cylinderHeight > 0.0f && cylinderRadius > 0.0f; // Else a ray, as in CylinderActorTrace
+	const float height = actor->CollisionHeight() + (cylinder ? cylinderHeight : 0.0f);
+	const float radius = actor->CollisionRadius() + (cylinder ? cylinderRadius : 0.0f);
+	return RayCylinderTraceF(o - c, d, t0, t1, vec3(0.0f), height, radius);
 }
 #endif
 

@@ -94,6 +94,17 @@ bool BadgeFrame(long long tick, long long draw)
 		fprintf(stderr, "WORST %.2f M\n", worst / 1e6);
 		t = d = worst = 0;
 		BadgeHeap("frame");
+		if (getenv("BADGE_ACTORS") && engine->Level && FrameNo % 150 == 0)
+		{
+			std::map<std::string, int> count;
+			for (UActor* a : engine->Level->Actors) if (a) count[a->Class->Name.ToString()]++;
+			std::vector<std::pair<int, std::string>> top;
+			for (auto& c : count) top.push_back({ c.second, c.first });
+			std::sort(top.rbegin(), top.rend());
+			fprintf(stderr, "ACTORS");
+			for (size_t i = 0; i < top.size() && i < 12; i++) fprintf(stderr, " %s %d", top[i].second.c_str(), top[i].first);
+			fprintf(stderr, "\n");
+		}
 		if (getenv("BADGE_KEYS") && engine->viewport && engine->viewport->Actor())
 		{
 			BadgeScript::ShowPlayer();
