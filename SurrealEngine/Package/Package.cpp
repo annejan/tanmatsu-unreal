@@ -419,9 +419,24 @@ void Package::ReadTables()
 	}
 }
 
+#ifdef SURREAL_BADGE
+void ObjectStream::FillWindow()
+{
+	// Each time a seek: other objects of this package can be read from the same file in between
+	windowStart = pos;
+	windowSize = std::min(WindowSize, size - pos);
+	file->Seek((uint32_t)(startoffset + pos));
+	file->ReadBytes(buffer.get(), (uint32_t)windowSize);
+}
+#endif
+
 std::unique_ptr<ObjectStream> Package::OpenObjectStream(int index, const NameString& name, UClass* base)
 {
 	const auto& entry = ExportTable[index];
+#ifdef SURREAL_BADGE
+	if (entry.ObjSize > 256 * 1024)
+		return std::make_unique<ObjectStream>(this, Packages->GetStream(this), entry.ObjOffset, entry.ObjSize, name, base);
+#endif
 	if (entry.ObjSize > 0)
 	{
 		std::unique_ptr<uint64_t[]> buffer(new uint64_t[(entry.ObjSize + 7) / 8]);

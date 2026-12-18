@@ -12,11 +12,34 @@ class ObjectStream
 {
 public:
 	ObjectStream(Package* package, std::unique_ptr<uint64_t[]> buf, size_t startoffset, size_t size, const NameString& name, UClass* base) : package(package), buffer(std::move(buf)), data(reinterpret_cast<const uint8_t*>(buffer.get())), startoffset(startoffset), size(size), name(name), base(base) { }
+#ifdef SURREAL_BADGE
+	// A big object (a level's BSP or actor list can be 6 MB) is read through a window: after a few
+	// levels the PSRAM has no block that big left, though enough memory in all
+	static const size_t WindowSize = 64 * 1024;
+	ObjectStream(Package* package, std::shared_ptr<PackageStream> file, size_t startoffset, size_t size, const NameString& name, UClass* base) : package(package), buffer(new uint64_t[WindowSize / 8]), data(reinterpret_cast<const uint8_t*>(buffer.get())), startoffset(startoffset), size(size), name(name), base(base), file(std::move(file)) { }
+#endif
 
 	void ReadBytes(void* d, uint32_t s)
 	{
 		if (pos + s > size)
 			Exception::Throw("Unexpected end of file");
+#ifdef SURREAL_BADGE
+		if (file)
+		{
+			uint8_t* out = static_cast<uint8_t*>(d);
+			while (s > 0)
+			{
+				if (pos < windowStart || pos >= windowStart + windowSize)
+					FillWindow();
+				uint32_t n = std::min<uint32_t>(s, (uint32_t)(windowStart + windowSize - pos));
+				memcpy(out, data + (pos - windowStart), n);
+				out += n;
+				pos += n;
+				s -= n;
+			}
+			return;
+		}
+#endif
 		memcpy(d, data + pos, s);
 		pos += s;
 	}
@@ -138,6 +161,14 @@ public:
 	{
 		return package->GetVersion();
 	}
+
+#ifdef SURREAL_BADGE
+private:
+	void FillWindow(); // Package.cpp
+	std::shared_ptr<PackageStream> file;
+	size_t windowStart = 0, windowSize = 0;
+public:
+#endif
 
 	UObject* GetUObject(int objref)
 	{

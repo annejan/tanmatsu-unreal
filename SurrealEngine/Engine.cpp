@@ -732,6 +732,8 @@ void Engine::UnloadMap()
 #ifdef SURREAL_BADGE
 	render->Device->Flush(false);
 	MipCache::CloseFiles();
+	MipCache::NextFrame(); // Nothing is drawn now: all cached pixels may go when memory runs out
+	MipCache::NextFrame();
 #endif
 	Package* oldPackage = LevelPackage != EntryLevelPackage ? LevelPackage : nullptr;
 

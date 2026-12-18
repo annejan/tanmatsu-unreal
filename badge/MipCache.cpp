@@ -8,15 +8,17 @@
 #include <algorithm>
 #include <atomic>
 #include <mutex>
+#include <new>
 #include <vector>
 
 size_t MipCache::Budget = 2560 * 1024;
 size_t MipCache::Held = 0;
-std::atomic<uint32_t> MipCache::Loads, MipCache::BytesRead, MipCache::LoadTime;
+std::atomic<uint32_t> MipCache::Loads, MipCache::BytesRead, MipCache::LoadTime, MipCache::Purges;
 
 static std::vector<UnrealMipmap*> Cached;
 static std::atomic<uint32_t> Frame{ 1 };
 static std::mutex Mutex; // Both cores ask for pixels
+static thread_local bool Locked; // This thread holds Mutex: new can run out of memory in Pixels()
 
 void MipCache::NextFrame() { Frame.fetch_add(1, std::memory_order_relaxed); }
 
@@ -54,6 +56,24 @@ static void Drop(size_t i)
 	Cached.pop_back();
 }
 
+size_t MipCache::Purge()
+{
+	std::unique_lock<std::mutex> lock(Mutex, std::defer_lock);
+	if (!Locked) lock.lock();
+	size_t before = Held;
+	for (size_t i = Cached.size(); i-- > 0;)
+		if (Frame - Cached[i]->Slot.LastUsed >= 2) // Not in the pictures that are being drawn
+			Drop(i);
+	if (Held < before) Purges++;
+	return before - Held;
+}
+
+// Out of memory: give back the pixels, then new tries again. Nothing more to give: bad_alloc.
+static const bool HandlerSet = [] {
+	std::set_new_handler([] { if (MipCache::Purge() == 0) throw std::bad_alloc(); });
+	return true;
+}();
+
 UnrealMipmap::~UnrealMipmap()
 {
 	if (!Slot.Cached) return;
@@ -68,6 +88,7 @@ const uint8_t* UnrealMipmap::Pixels()
 	if (const uint8_t* ready = Slot.Ready.load(std::memory_order_acquire)) return ready;
 
 	std::lock_guard<std::mutex> lock(Mutex);
+	struct Holding { Holding() { Locked = true; } ~Holding() { Locked = false; } } holding;
 	if (!Data.empty())
 	{
 		Slot.Ready.store(Data.data(), std::memory_order_release);
