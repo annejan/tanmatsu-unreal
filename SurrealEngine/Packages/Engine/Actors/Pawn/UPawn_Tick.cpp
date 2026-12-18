@@ -153,6 +153,10 @@ void UPawn::Tick(float elapsed)
 					//skip self, dead pawns and the currenty chosen enemy (handeld by the if(Enemy()) branch)
 					if (other == this || other == Enemy() || other->Health() <= 0)
 						continue;
+					// As in UE1, SeePlayer is for players (bIsPlayer: the player and bots), not for every other pawn.
+					// Checking each pawn against each other pawn made Chizra's 75 fish and flies trace a fifth of the frame.
+					if (!other->bIsPlayer())
+						continue;
 					//if the enemy pawn is visible, notify the Unreal scrip about it
 					if (CanSee(other))
 						CallEvent(this, EventName::SeePlayer, { ExpressionValue::ObjectValue(other) });
