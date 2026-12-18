@@ -164,6 +164,13 @@ The Steam GOTY edition (436), folder `/sd/ut`. The game picker in `main/main.c` 
   Now 3.9% stuck, speed 217 from 172 units a second, and game logic 8.0 M instructions a frame from 12.1 M (120 ms frames).
   Badge, DM-Deck16][ with 5 bots, one match of 50 s: 11.5 pictures a second from 8.4, tick 53 ms from 85, 0 blinks, 0 script
   errors, least PSRAM 5.0 MB.
+- Version 54: "Start Unreal Tournament" crashed when the first match loaded (found by the user; it did so in all versions with
+  UT). Esc in the intro goes to the entry level, which gets a player pawn. That pawn stayed there when the next map came, the
+  entry level goes on ticking, and `FindRegion` took the zones of the current map: after its unload the pawn had no zone.
+  Now the pawn goes when the player leaves the entry level, and zones come from the actor's own level. Behind it: the
+  ladder's `LadderInventory` was dropped (an absolute travel with items), and its class references travelled as empty
+  objects; they travel by name now. PC test: the menus by mouse into DM-Tutorial and DM-Oblivion, address sanitizer clean.
+  A test that opens a map directly does not see any of this: go through the menus.
 - SurrealEngine's own desktop CI on the branch `surrealengine` starts by hand only (the user's decision, 2026-12-18).
 
 ## Badge results (2026-12-17, DmDeathFan, 400x240, nobody at the badge)
