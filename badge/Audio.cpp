@@ -226,22 +226,43 @@ std::unique_ptr<AudioSource> BadgeAudio::OpenSong(UMusic* song, int section)
 	if (!song || !song->Source || song->FileSize == 0 || song->Format == NameString("mp3") || song->Format == NameString("mp2") || song->Format == NameString("ogg"))
 		return nullptr;
 #ifdef ESP_PLATFORM
-	// The file and the module it becomes, with room to spare for the level
-	const size_t largest = heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM);
-	if (largest < 2 * (size_t)song->FileSize + 1536 * 1024)
+	// The module, with room to spare for the level
+	const size_t free = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
+	if (free < (size_t)song->FileSize + 2560 * 1024)
 	{
-		LogMessage("No music: " + song->Name.ToString() + " needs " + std::to_string(song->FileSize / 1024) + " KB twice, the largest free block is " + std::to_string(largest / 1024) + " KB");
+		LogMessage("No music: " + song->Name.ToString() + " needs " + std::to_string(song->FileSize / 1024) + " KB, PSRAM has " + std::to_string(free / 1024) + " KB free");
 		return nullptr;
 	}
 #endif
-	std::vector<uint8_t> data(song->FileSize);
-	auto file = song->Source->GetPackageManager()->GetStream(song->Source);
-	file->Seek(song->FileOffset);
-	file->ReadBytes(data.data(), song->FileSize);
+	// libxmp reads the song straight from the package file: no copy of it in memory
+	struct Reader { std::shared_ptr<PackageStream> File; uint32_t Start, Size, Pos; };
+	Reader reader = { song->Source->GetPackageManager()->GetStream(song->Source), song->FileOffset, song->FileSize, 0 };
+	xmp_callbacks callbacks = {};
+	callbacks.read_func = [](void* dest, unsigned long len, unsigned long count, void* priv) -> unsigned long
+	{
+		Reader& r = *(Reader*)priv;
+		if (len == 0) return 0;
+		const unsigned long items = std::min<unsigned long>(count, (r.Size - r.Pos) / len);
+		if (items == 0) return 0;
+		r.File->Seek(r.Start + r.Pos);
+		r.File->ReadBytes(dest, (uint32_t)(items * len));
+		r.Pos += (uint32_t)(items * len);
+		return items;
+	};
+	callbacks.seek_func = [](void* priv, long offset, int whence) -> int
+	{
+		Reader& r = *(Reader*)priv;
+		const long base = whence == SEEK_SET ? 0 : whence == SEEK_CUR ? (long)r.Pos : (long)r.Size;
+		if (base + offset < 0 || base + offset > (long)r.Size) return -1;
+		r.Pos = (uint32_t)(base + offset);
+		return 0;
+	};
+	callbacks.tell_func = [](void* priv) -> long { return (long)((Reader*)priv)->Pos; };
+	callbacks.close_func = [](void*) -> int { return 0; };
 
 	xmp_context context = xmp_create_context();
 	if (!context) return nullptr;
-	if (xmp_load_module_from_memory(context, data.data(), (long)data.size()) != 0)
+	if (xmp_load_module_from_callbacks(context, &reader, callbacks) != 0)
 	{
 		LogMessage("No music: libxmp does not load " + song->Name.ToString() + " (" + song->Format.ToString() + ")");
 		xmp_free_context(context);
