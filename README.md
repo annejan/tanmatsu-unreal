@@ -50,8 +50,11 @@ leaves the game.
 
 ## Install
 
-From the badge's app repository, once it has the app: Unreal is in the
-Games category. It installs to the SD card.
+From the badge's app repository, once it has the app (pull request
+[#324](https://github.com/Nicolai-Electronics/app-repository/pull/324)):
+Unreal is in the Games category. It installs to the SD card. The release
+binaries are on the
+[releases page](https://github.com/annejan/tanmatsu-unreal/releases).
 
 Or build it yourself. You need ESP-IDF v6.0.2.
 

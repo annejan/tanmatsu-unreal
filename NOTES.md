@@ -122,6 +122,10 @@ The app repository waits until the game is fully playable (the human, 2026-12-17
   Version 45 played by the user: "it plays well", saving and loading work, no blinks seen;
   sound and music "both sounded great" (22050 Hz, effects mixer in IRAM, libxmp).
   No music after the flyby in the version 44 session: Vortex2 has no song (PC: "Map Vortex2, music none"); NyLeve plays Dusk.
+- Release 0.1.0 (revision 1): data screen, release build, metadata, icons, CI. GitHub Actions was off on the
+  repository; the user turned it on. The CI binary (tag v0.1.0, 2706720 bytes) ran a scripted Chizra start
+  (12.7 fps), then went to /sd/apps/com.annejan.unreal as the app repository package; the user started it from the
+  launcher, loaded a saved game and played. App repository pull request: Nicolai-Electronics/app-repository#324.
 - To do: Chizra and NyLeve game logic (traces: the double
   setup per trace and the AABB sweep), TerraLift's drawing, the 27 s load, a screen when there is no game data.
 
