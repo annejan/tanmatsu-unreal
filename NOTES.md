@@ -111,7 +111,11 @@ The app repository waits until the game is fully playable (the human, 2026-12-17
 - Version 41, badge, Chizra (run-ch: god, 250 frames): 12.5 pictures a second, tick 39 ms, drawing 32 ms
   (version 36: 2.5-4.4, tick 218-417 ms). Music plays (Chizra1, S3M). Mixing took 19.8% of core 1 with 7 voices and
   the song: libxmp was all built with -Os. Version 42 builds its mixer with -O2 (44 pages still).
-- To do: mixing cost in version 42 (else 22050 Hz output or nearest-sample libxmp); Chizra and NyLeve game logic (traces: the double
+- Version 42 (libxmp mixer -O2): no change, 19.9%. Version 43 splits the music off: 9.8% music, 10.3% the effects
+  mixer for 7 voices, far more than its instructions: it ran from PSRAM code, which core 1's drawing evicts from
+  the cache. Version 44: output at 22050 Hz (Unreal's sounds are 22050 and 11025 Hz) and the mixer in IRAM:
+  mixing 13.0% of core 1 (music 7.8%), Chizra 12.6 pictures a second, pixels 31 ms (35 before).
+- To do: Chizra and NyLeve game logic (traces: the double
   setup per trace and the AABB sweep), TerraLift's drawing, the 27 s load, a screen when there is no game data.
 
 ## Badge results (2026-12-17, DmDeathFan, 400x240, nobody at the badge)
@@ -335,6 +339,9 @@ SkyTown read 42 and 70 MB in 240 frames, because the camera jumps; walking
 must be measured on the SD card.
 
 ## Lessons for the skill
+- Code that runs from PSRAM or flash on core 1 shares the cache with the drawing there: a small sound mixer took
+  10% of core 1 for 7 voices until it moved to IRAM (IRAM_ATTR, about 1 KB). Time each part of the sound task
+  separately in the heartbeat. Source: SurrealEngine badge/Audio.cpp (v44). Badge: yes. Belongs: audio.md.
 - Profile the game tick by inclusive cost before speeding up its leaves: four rounds made Chizra's traces faster,
   while one call site (UPawn tick: each monster's SeePlayer check against each other pawn, which UE1 never did) was
   most of them. Source: SurrealEngine UPawn_Tick.cpp (v41). Badge: yes (Chizra 2.5-4.4 to 12.5 pictures a second). Belongs: symptoms/6-slow.md.
