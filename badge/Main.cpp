@@ -8,6 +8,7 @@
 #include "GameWindow.h"
 #include "BadgeStats.h"
 #include "MipCache.h"
+#include "BadgeAudio.h"
 #include "Input.h"
 #include "Script.h"
 #include "SoftRenderDevice.h"
@@ -85,6 +86,29 @@ bool BadgeFrame(long long tick, long long draw)
 	static long long worst; worst = std::max(worst, tick + draw);
 	usleep(getenv("BADGE_TOUR") ? 1000 : 20000);
 	BadgeScript::AfterFrame();
+	{
+		// The sound for this frame's time: into BADGE_WAV, or nowhere (voices still end)
+		static FILE* wav = getenv("BADGE_WAV") ? fopen(getenv("BADGE_WAV"), "wb") : nullptr;
+		static uint32_t written = 0;
+		static const double dt = getenv("BADGE_FRAME_TIME") ? atof(getenv("BADGE_FRAME_TIME")) : 0.02;
+		static double owed = 0.0;
+		owed += dt * BadgeAudio::Rate;
+		const int frames = (int)owed;
+		owed -= frames;
+		std::vector<int16_t> pcm(2 * (size_t)frames);
+		BadgeAudio::Fill(pcm.data(), frames);
+		if (wav)
+		{
+			if (written == 0) fseek(wav, 44, SEEK_SET);
+			fwrite(pcm.data(), 4, frames, wav);
+			written += 4 * frames;
+			const uint32_t rate = BadgeAudio::Rate, header[11] = { 0x46464952, 36 + written, 0x45564157, 0x20746d66, 16, 0x00020001, rate, rate * 4, 0x00100004, 0x61746164, written };
+			fseek(wav, 0, SEEK_SET);
+			fwrite(header, 4, 11, wav);
+			fseek(wav, 0, SEEK_END);
+			fflush(wav);
+		}
+	}
 	if (++FrameNo % 30 == 0)
 	{
 		fprintf(stderr, "FRAME %d tick %.2f M draw %.2f M | per frame: surfaces %ld mesh %ld tiles %ld pixels %ld\n", FrameNo, t / 30e6, d / 30e6,

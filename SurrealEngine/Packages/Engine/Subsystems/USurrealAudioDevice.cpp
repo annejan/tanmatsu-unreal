@@ -2,6 +2,9 @@
 #include "Precomp.h"
 #include "USurrealAudioDevice.h"
 #include "Engine.h"
+#ifdef SURREAL_BADGE
+#include "BadgeAudio.h"
+#endif
 #include "Package/PackageManager.h"
 #include "Package/IniProperty.h"
 #include "Packages/Engine/UViewport.h"
@@ -385,6 +388,9 @@ void USurrealAudioDevice::UpdateMusic()
 			int subsong = CurrentSection != 255 ? CurrentSection : 0;
 
 			std::unique_ptr<AudioSource> source;
+#ifdef SURREAL_BADGE
+			source = BadgeAudio::OpenSong(CurrentSong, subsong); // Played from the package file
+#else
 			if (CurrentSong->Format == "mp3" || CurrentSong->Format == "mp2")
 				source = AudioSource::CreateMp3(CurrentSong->Data);
 			else if (CurrentSong->Format == "ogg" || CurrentSong->Format == "event") // Some ogg files in Unreal 227 have event as format for some reason
@@ -393,6 +399,7 @@ void USurrealAudioDevice::UpdateMusic()
 				source = AudioSource::CreateWav(CurrentSong->Data);
 			else
 				source = AudioSource::CreateMod(CurrentSong->Data, true, subsong);
+#endif
 
 			if (source)
 				m_Device->PlayMusic(std::move(source));

@@ -1,6 +1,9 @@
 
 #include "Precomp.h"
 #include "Engine.h"
+#ifdef SURREAL_BADGE
+#include "BadgeAudio.h"
+#endif
 #include "Utils/File.h"
 #include "Utils/StrTools.h"
 #include "Utils/SHA1Sum.h"
@@ -755,7 +758,10 @@ void Engine::UnloadMap()
 		std::set<Package*> dying = packages->UnusedPackages(oldPackage, EntryLevelPackage);
 		dying.insert(oldPackage);
 		for (Package* package : dying)
+		{
 			audiodev->ForgetPackage(package);
+			BadgeAudio::ForgetPackage(package);
+		}
 		size_t before = GC::GetStats().memoryUsage;
 		packages->FreePackages(dying);
 		LogMessage("Unloaded " + std::to_string(dying.size()) + " packages, " + std::to_string((before - GC::GetStats().memoryUsage) / 1024) + " KB of objects");

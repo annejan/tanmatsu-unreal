@@ -93,24 +93,6 @@ void LauncherSettings::Save() { }
 
 std::unique_ptr<VideoPlayer> VideoPlayer::Create(const std::string&) { return {}; }
 
-// Counts down the length of each sound, so that scripts see channels end.
-class SilentAudioDevice : public AudioDevice
-{
-public:
-	SilentAudioDevice(int voices) : Busy(voices, false) { }
-	void AddSound(USound*) override { }
-	void RemoveSound(USound*) override { }
-	bool IsPlaying(int) override { return false; }
-	int GetTotalChannels() override { return (int)Busy.size(); }
-	void PlaySound(int, USound*, vec3&, float, float, float) override { }
-	void PlayMusic(std::unique_ptr<AudioSource>) override { }
-	void UpdateSound(int, vec3&, float, float, float) override { }
-	void StopSound(int) override { }
-	void SetMusicVolume(float) override { }
-	void Update() override { }
-	std::vector<bool> Busy;
-};
-std::unique_ptr<AudioDevice> AudioDevice::Create(int, int voices, int, int) { return std::make_unique<SilentAudioDevice>(voices); }
 
 // RIFF header only: rate, channels and length. The badge mixer reads samples itself.
 class WavHeaderSource : public AudioSource
