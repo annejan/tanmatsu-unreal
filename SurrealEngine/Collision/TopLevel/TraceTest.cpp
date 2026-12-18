@@ -275,6 +275,238 @@ void TraceTester::TraceActor(UActor* actor, const dvec3& origin, double tmin, co
 	}
 }
 
+#ifdef SURREAL_BADGE
+// The ray/cylinder functions below in single precision, made from them by replacing double with
+// float: the P4 does double in software. CylinderActorTrace uses them after its float pre-test.
+static int GetQuadraticRootsF(float a, float b, float c, float& root_lower, float& root_upper)
+{
+	float discriminant = (b * b) - (4.0f * a * c);
+	if (discriminant > FLT_EPSILON)
+	{
+		float b_term = b < FLT_EPSILON ? -b + std::sqrt(discriminant) : -b - std::sqrt(discriminant);
+
+		root_lower = b_term / (2.0f * a); // quadratic formula
+		root_upper = (2.0f * c) / b_term; // citardauq formula
+
+		if (root_lower > root_upper)
+			std::swap(root_lower, root_upper); // use of both formulae, plus this, avoids catastrophic cancellation due to floating-point limits
+
+		return 2;
+	}
+	else if (discriminant > -FLT_EPSILON && discriminant <= FLT_EPSILON)
+	{
+		root_lower = -b / (2.0f * a); // quadratic formula's float root
+		root_upper = root_lower;
+		return 1;
+	}
+	root_lower = NAN;
+	root_upper = NAN;
+	return 0;
+}
+
+static bool RayPlaneTraceF(const vec3& rayOrigin, const vec3& rayDirNormalized, const vec3& planeOrigin, const vec3& planeNormal, float& t)
+{
+	float denom = dot(planeNormal, rayDirNormalized);
+	//
+	// Non-zero check (accounting for floating-point imprecision):
+	//
+	if (denom > DBL_EPSILON || denom < -DBL_EPSILON)
+	{
+		float hd = dot(planeOrigin - rayOrigin, planeNormal) / denom;
+		if (hd >= 0)
+		{
+			t = hd;
+			return true;
+		}
+	}
+	return false;
+}
+
+static bool RayCircleTraceF(const vec3& rayOrigin, const vec3& rayDirNormalized, const vec3& circleCenter, const vec3& circleNormal, float radius, float& t)
+{
+	float hd;
+	bool plane = RayPlaneTraceF(rayOrigin, rayDirNormalized, circleCenter, circleNormal, hd);
+	if (!plane)
+		return false;
+	vec3 hp = rayOrigin + rayDirNormalized * hd;
+	vec3 dd = hp - circleCenter;
+	if (dot(dd, dd) > radius * radius)
+		return false;
+	//if (Hd < 0) // redundant with checks done in ray/plane
+	//   return false;
+	t = hd;
+	return true;
+}
+
+static float RayCylinderTraceF(const vec3& rayOrigin, const vec3& rayDirNormalized, float tmin, float tmax, const vec3& cylinderCenter, float cylinderHeight, float cylinderRadius)
+{
+	//
+	// First, identify intersections between a line and an infinite cylinder. An infinite 
+	// cylinder has no base and extends in both directions.
+	//
+	vec3 ct = cylinderCenter;
+	vec3 cb = cylinderCenter;
+
+	ct.z += cylinderHeight;
+	cb.z -= cylinderHeight;
+
+	vec3 rl = rayOrigin - cb;  // Ray origin local to centerpoint
+	vec3 cs = ct - cb;         // Cylinder spine
+	float ch = length(cs);     // Cylinder height
+	vec3 ca = cs / ch;         // Cylinder axis
+
+	auto caDotRd = dot(ca, rayDirNormalized);
+	auto caDotRl = dot(ca, rl);
+	auto rlDotRl = dot(rl, rl);
+
+	float a = 1 - (caDotRd * caDotRd);
+	float b = 2 * (dot(rayDirNormalized, rl) - caDotRd * caDotRl);
+	float c = rlDotRl - caDotRl * caDotRl - (cylinderRadius * cylinderRadius);
+
+	if (std::abs(a) <= FLT_EPSILON)
+	{
+		// Ray direction is parallel to the cylinder's axis (a == 0 exactly, e.g. a
+		// vertical step-up/step-down trace against a Z-axis-aligned actor): it can never
+		// cross the curved side, only the end caps, and only if it's already within the
+		// radius (c <= 0). Handled directly here since the quadratic degenerates and
+		// carries no usable root in this case.
+		if (c > FLT_EPSILON)
+			return tmax;
+
+		float dTop, dBottom;
+		bool hitTop = RayCircleTraceF(rayOrigin, rayDirNormalized, ct, ca, cylinderRadius, dTop);
+		bool hitBottom = RayCircleTraceF(rayOrigin, rayDirNormalized, cb, -ca, cylinderRadius, dBottom);
+		if (hitTop && hitBottom)
+			return std::min(dTop, dBottom);
+		else if (hitTop)
+			return dTop;
+		else if (hitBottom)
+			return dBottom;
+		else
+			return tmax;
+	}
+
+	float t0;
+	float t1;
+	int numRoots = GetQuadraticRootsF(a, b, c, t0, t1);
+	if (numRoots == 0)
+	{
+		//
+		// There is no intersection between a line (i.e. a "float-sided" ray) and the 
+		// infinite cylinder that matches our finite cylinder. This means that we cannot 
+		// be hitting any part of the cylinder: if we were hitting the base from the 
+		// inside, for example, then the "back of our ray" would be hitting the upper 
+		// part of the infinite cylinder.
+		//
+		return tmax;
+	}
+
+	bool valid1 = true;
+	bool valid2 = true;
+	//
+	vec3 hp1 = rayOrigin + rayDirNormalized * t0;
+	vec3 hp2 = rayOrigin + rayDirNormalized * t1;
+	float ho1 = dot(ct - hp1, ca); // height offset
+	float ho2 = dot(ct - hp2, ca);
+	//
+	int validRoots = numRoots;
+	if (t0 < 0.0f || ho1 < DBL_EPSILON || ho1 > ch)
+	{
+		valid1 = false;
+		--validRoots;
+	}
+	if (t1 < 0.0f || ho2 < DBL_EPSILON || ho2 > ch)
+	{
+		valid2 = false;
+		if (numRoots > 1)
+			--validRoots;
+	}
+	float t = tmax;
+	if (validRoots == 0)
+	{
+		//
+		// The ray never hits the bounded cylinder's curved surface. If we're looking 
+		// along the cylinder's axis -- whether from inside or outside -- then the ray 
+		// could still hit an endcap.
+		// 
+		// Let's project the ray origin onto the cylinder's axis, and figure out which
+		// endcap we're nearer to. (Well, actually, we already have that value: it's
+		// Ca_dot_Rl.)
+		//
+		// Rl is measured from cb, the *bottom* of the cylinder, so Ca_dot_Rl is how far the
+		// ray origin sits above the bottom cap: <= 0 means it starts below the cylinder, and
+		// >= ch means it starts above it. The only cap such a ray can enter through is the
+		// one nearest it, so trace that one and not the far one.
+		//
+		if (caDotRl <= 0.0f)
+		{
+			// below
+			valid1 = RayCircleTraceF(rayOrigin, rayDirNormalized, cb, -ca, cylinderRadius, t0);
+		}
+		else if (caDotRl >= ch)
+		{
+			// above
+			valid2 = RayCircleTraceF(rayOrigin, rayDirNormalized, ct, ca, cylinderRadius, t1);
+		}
+
+		if (valid1)
+			return t0;
+		else if (valid2)
+			return t1;
+		else
+			return tmax;
+	}
+	if (validRoots == 1)
+	{
+		//
+		// The ray hits the cylinder's curved surface only once. This can only happen under 
+		// two cases: the ray originates from inside the cylinder, and points outward; or 
+		// the ray passes through the bounded cylinder once and then through an endcap.
+		//
+		if (valid2)
+		{
+			hp1 = hp2;
+			ho1 = ho2;
+			valid1 = true;
+			t0 = t1;
+		}
+
+		float d0;
+		float d1;
+		bool disc1 = RayCircleTraceF(rayOrigin, rayDirNormalized, ct, ca, cylinderRadius, d0);
+		bool disc2 = RayCircleTraceF(rayOrigin, rayDirNormalized, cb, -ca, cylinderRadius, d1);
+		if (disc1)
+		{
+			if (disc2)
+			{
+				if (d1 < d0)
+					d0 = d1;
+			}
+		}
+		else if (disc2)
+		{
+			d0 = d1; // the bottom disc is the only one we hit, so that is the distance to compare
+			disc1 = disc2;
+		}
+
+		if (disc1)
+		{
+			if (d0 < t0)
+			{
+				t = d0;
+				return t;
+			}
+		}
+		else
+		{
+			return tmax;
+		}
+	}
+	t = std::min(t0, t1);
+	return t;
+}
+#endif
+
 double TraceTester::CylinderActorTrace(const dvec3& origin, double tmin, const dvec3& dirNormalized, double tmax, double cylinderHeight, double cylinderRadius, UActor* actor)
 {
 	if (actor->Brush()) // Ignore brushes for now
@@ -299,6 +531,17 @@ double TraceTester::CylinderActorTrace(const dvec3& origin, double tmin, const d
 	}
 #endif
 
+#ifdef SURREAL_BADGE
+	{
+		// Relative to the actor, so that the numbers stay small in float
+		const vec3 c = actor->Location();
+		const bool cylinder = cylinderHeight > 0.0f && cylinderRadius > 0.0f; // Else a ray, as below
+		const float height = actor->CollisionHeight() + (cylinder ? (float)cylinderHeight : 0.0f);
+		const float radius = actor->CollisionRadius() + (cylinder ? (float)cylinderRadius : 0.0f);
+		const float t = RayCylinderTraceF(vec3(origin) - c, vec3(dirNormalized), (float)tmin, (float)tmax, vec3(0.0f), height, radius);
+		return t < (float)tmax ? (double)t : tmax;
+	}
+#endif
 	dvec3 center = to_dvec3(actor->Location());
 	double height = actor->CollisionHeight();
 	double radius = actor->CollisionRadius();

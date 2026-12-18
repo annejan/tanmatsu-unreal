@@ -18,6 +18,8 @@ private:
 #ifdef SURREAL_BADGE
 	bool TraceAnyHitFloat(const vec3& origin, float tmin, const vec3& dir, float tmax, bool visibilityOnly, BspNode* node);
 	bool NodeAnyHitFloat(const vec3& origin, float tmin, const vec3& dir, float tmax, BspNode* node);
+	// The ray of Trace in float, made once: converting double to float is a call on the P4 too
+	vec3 FloatOrigin, FloatTarget, FloatDir;
 #endif
 
 	UActor* Owner = nullptr;

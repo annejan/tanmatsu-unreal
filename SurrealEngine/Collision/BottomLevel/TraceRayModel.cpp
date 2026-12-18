@@ -7,6 +7,11 @@ CollisionHitList TraceRayModel::Trace(UActor* owner, UModel* model, const dvec3&
 {
 	Owner = owner;
 	Model = model;
+#ifdef SURREAL_BADGE
+	FloatOrigin = vec3(origin);
+	FloatDir = vec3(dirNormalized);
+	FloatTarget = FloatOrigin + FloatDir * (float)tmax;
+#endif
 	CollisionHitList hits;
 	Trace(origin, tmin, dirNormalized, tmax, visibilityOnly, &Model->Nodes.front(), hits);
 	hits.stable_sort([](const auto& a, const auto& b) { return a.Fraction < b.Fraction; });
@@ -46,7 +51,8 @@ void TraceRayModel::Trace(const dvec3& origin, double tmin, const dvec3& dirNorm
 
 #ifdef SURREAL_BADGE
 	// In float with a margin: near the plane both sides are visited, as in double
-	const vec3 o = vec3(origin), target = o + vec3(dirNormalized) * (float)tmax;
+	const vec3& o = FloatOrigin;
+	const vec3& target = FloatTarget;
 	const float margin = 0.5f;
 	float fromSide = o.x * node->PlaneX + o.y * node->PlaneY + o.z * node->PlaneZ - node->PlaneW;
 	float toSide = target.x * node->PlaneX + target.y * node->PlaneY + target.z * node->PlaneZ - node->PlaneW;
@@ -101,7 +107,9 @@ double TraceRayModel::NodeRayIntersect(const dvec3& origin, double tmin, const d
 	// The P4 has no double in hardware. First in float, with margins: what clearly misses
 	// returns here, all else goes on in double as before, so the result does not change.
 	{
-		const vec3 o = vec3(origin), d = vec3(dirNormalized), target = o + d * (float)tmax;
+		const vec3& o = FloatOrigin;
+		const vec3& d = FloatDir;
+		const vec3& target = FloatTarget;
 		const float fs = o.x * node->PlaneX + o.y * node->PlaneY + o.z * node->PlaneZ - node->PlaneW;
 		const float ts = target.x * node->PlaneX + target.y * node->PlaneY + target.z * node->PlaneZ - node->PlaneW;
 		const float margin = 0.5f;
