@@ -145,6 +145,13 @@ The Steam GOTY edition (436), folder `/sd/ut`. The game picker in `main/main.c` 
 - Version 49: the heartbeat logs averages and the worst frame; the tick times of versions 46 and 47 above are single
   frames. Badge, DM-Deck16][ with 5 bots: 6.0 to 9.3 pictures a second, tick 63 to 146 ms, drawing 21 to 55 ms. Freeing 401
   actors took 298 ms: to do, spread it over frames.
+- Version 50: the cleanup looks only at objects made since the level started and at a list of older ones that can point to an
+  actor. Badge: 83 to 105 ms for 400 actors, from 298. Version 52 frees 100 at a time (not timed on the badge yet).
+- Version 51: walking does half of the traces (one for the step down, none again after a free step). PC: 13 to 19% less game
+  logic. Badge, the same scripted match, averages of 80 to 90 s: version 49 7.5 pictures a second (tick 105 ms), 50 8.3 (90 ms),
+  51 8.4 (85 ms). The bots play differently each time: small differences say nothing.
+- To try: `UActor::TickPhysics` steps by 20 ms, so a frame of 120 ms moves each bot six times. Longer steps for bots change how
+  they move: compare first.
 - SurrealEngine's own desktop CI on the branch `surrealengine` starts by hand only (the user's decision, 2026-12-18).
 
 ## Badge results (2026-12-17, DmDeathFan, 400x240, nobody at the badge)
