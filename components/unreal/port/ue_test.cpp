@@ -40,6 +40,7 @@
 #include "tpk_profiler.h"
 #include "tpk_sdlog.h"
 
+extern "C" void refresh_watch_log(void);
 static std::atomic<uint32_t> SoundUs; // Time in the mixer since the last heartbeat
 #include "ue_port.h"
 
@@ -154,9 +155,9 @@ bool BadgeFrame(long long tick, long long draw)
 		if (ue_frames % 16 == 0) vTaskDelay(1); // The idle task of this core
 		if (now - second >= 10000000)
 		{
-			if (second) tpk_sdlog_printf("UE play: %.1f frames a second, tick %.1f ms, draw %.1f ms (pixels %.1f, waiting %.1f), PSRAM %u free, least %u, largest %u; internal %u; mips %u KB, purged %u\n", (ue_frames - frames) * 1e6 / (now - second),
+			if (second) tpk_sdlog_printf("UE play: %.1f frames a second, tick %.1f ms, draw %.1f ms (pixels %.1f, waiting %.1f), PSRAM %u free, least %u; internal %u; mips %u KB, purged %u\n", (ue_frames - frames) * 1e6 / (now - second),
 				tick / 1e3, draw / 1e3, drawn.RasterTime / 1e3, drawn.WaitTime / 1e3, (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM), (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_SPIRAM),
-				(unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM), (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)(MipCache::Held / 1024), (unsigned)MipCache::Purges);
+				(unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)(MipCache::Held / 1024), (unsigned)MipCache::Purges);
 			if (second)
 			{
 				int voices = 0, kilobytes = 0;
@@ -164,6 +165,7 @@ bool BadgeFrame(long long tick, long long draw)
 				BadgeAudio::Stats(voices, kilobytes, busy);
 				const uint32_t mixUs = SoundUs.exchange(0);
 				tpk_sdlog_printf("UE sound: %d voices, %d KB of samples, mixing %.1f%% of core 1 (music %.1f%%)\n", voices, kilobytes, mixUs * 100.0 / (now - second), busy * 100.0 / (now - second));
+				refresh_watch_log(); // Late refreshes of the panel, and who held them up (main/refresh_watch.c)
 			}
 			if (ue_script[0]) BadgeScript::ShowPlayer();
 			second = now;
@@ -242,13 +244,15 @@ static int Run(const char* folder, const char* map)
 	if ((!Times && !Playing) || !Pictures[0] || !Pictures[1] || tpk_display_init(400, 240) != ESP_OK) { tpk_sdlog_printf("UE no memory for the test\n"); return 1; }
 	FindPanelBuffers();
 	setenv("HOME", folder, 1);
-	// Each allocation that fails, before the new_handler gives back cached memory: its size and the largest free block
+	// Each allocation that fails, before the new_handler gives back cached memory: its size and the free PSRAM.
+	// Not the largest free block: heap_caps_get_largest_free_block() walks the heap with interrupts off,
+	// the panel's refresh comes late, and the panel blinks light blue (the heartbeat did that up to version 44).
 	heap_caps_register_failed_alloc_callback([](size_t size, uint32_t caps, const char* function)
 	{
 		static int logged;
 		if (logged++ < 20)
-			tpk_sdlog_printf("UE alloc of %u bytes failed (caps 0x%x); PSRAM %u free, largest %u\n", (unsigned)size, (unsigned)caps,
-				(unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM));
+			tpk_sdlog_printf("UE alloc of %u bytes failed (caps 0x%x); PSRAM %u free\n", (unsigned)size, (unsigned)caps,
+				(unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
 	});
 	// The sound: a task on core 1 pulls from the mixer
 	BadgeAudio::Rate = TPK_AUDIO_SAMPLE_RATE;

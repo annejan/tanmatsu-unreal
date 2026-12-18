@@ -1,16 +1,17 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-set(SRCS "main.c" "entry.c")
+set(SRCS "main.c" "entry.c" "refresh_watch.c") # refresh_watch.c: the panel's late refreshes (light-blue blinks)
 if(UE_PSRAM_CODE_KB)
 	list(APPEND SRCS "psram_code/psram_code.c" "psram_code/psram_image.c")
 endif()
 idf_component_register(
 	SRCS ${SRCS}
-	PRIV_REQUIRES esp_app_format esp_timer esp_mm fatfs nvs_flash badge-bsp unreal
+	PRIV_REQUIRES esp_app_format esp_driver_dma esp_timer esp_mm fatfs nvs_flash badge-bsp unreal
 		tpk_display tpk_sdlog tpk_crashlog tpk_profiler tpk_audio
 	INCLUDE_DIRS "."
 )
 target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=exit"
-	"-Wl,-e,ue_call_start_cpu0" "-Wl,-u,ue_call_start_cpu0") # entry.c
+	"-Wl,-e,ue_call_start_cpu0" "-Wl,-u,ue_call_start_cpu0" # entry.c
+	"-Wl,--wrap=dw_gdma_channel_enable_ctrl") # refresh_watch.c
 
 # make PSRAM_CODE_KB=<n>: the engine's code runs from PSRAM (psram_code/), with
 # n KB of room for it in flash; fill_image.py prints how much is unused.
