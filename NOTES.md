@@ -119,7 +119,8 @@ The app repository waits until the game is fully playable (the human, 2026-12-17
   Cause as in tanmatsu-fallout and tanmatsu-halflife: heap_caps_get_largest_free_block() in the 10 s heartbeat
   (and in the failed-allocation report) walks the PSRAM heap with interrupts off. Version 45 logs the free size only,
   and main/refresh_watch.c (from tanmatsu-halflife) logs late refreshes with the interrupted code.
-  Version 45 played by the user: "it plays well", saving and loading work, no blinks seen.
+  Version 45 played by the user: "it plays well", saving and loading work, no blinks seen;
+  sound and music "both sounded great" (22050 Hz, effects mixer in IRAM, libxmp).
   No music after the flyby in the version 44 session: Vortex2 has no song (PC: "Map Vortex2, music none"); NyLeve plays Dusk.
 - To do: Chizra and NyLeve game logic (traces: the double
   setup per trace and the AABB sweep), TerraLift's drawing, the 27 s load, a screen when there is no game data.
