@@ -5,23 +5,25 @@ Unreal (Epic MegaGames, 1998) on
 [Tanmatsu](https://tanmatsu.cloud) badge (ESP32-P4, no GPU). SurrealEngine is
 a reimplementation of Unreal Engine 1. This port adds a software renderer.
 
-**This is a tech demo. You cannot play the game yet.** The app flies through
-the castle of the game's intro, measures the speed and goes back to the
-launcher. There is no input and no sound.
+You can play the game, with sound, music, saving and loading. The game runs
+at 400x240. On the badge, a player and scripted runs went through parts of
+the campaign: from the start through NyLeve, and from Terraniux to
+DasaCellars, without a crash. On a PC build of the same code, a scripted run
+goes through all 39 levels, from Vortex2 to the end.
 
-Speed of the castle flyby at 400x240, measured on a Tanmatsu:
-
-| | Frames a second |
+| | Frames a second on the badge |
 |---|---|
-| First version | 2.94 |
-| Now | 19.82 |
+| Castle flyby (the intro) | about 20 |
+| Most levels | 12 to 30 |
+| Large outdoor levels (Bluff, TerraLift) | 5 to 9 |
 
-`NOTES.md` has each step, with what it gained, and what did not help.
+`NOTES.md` has each step of the port, with what it gained, and what did not
+help.
 
 ## Game data
 
-This repository does not include game data. You need your own copy of the
-game. The tested edition is Unreal Gold 226b from Steam.
+This repository and the app do not include game data. You need your own copy
+of the game. The tested edition is Unreal Gold 226b from Steam.
 
 Copy these folders of the game to the folder `/unreal` on the SD card:
 
@@ -34,28 +36,42 @@ unreal/
   Textures/
 ```
 
-The test badge has only the files that the flyby and the map DmDeathFan need.
-A card with all files is not tested.
+Without them the app shows where the files go, and a key takes you back to
+the launcher. The game keeps its settings and saved games in `/unreal` too,
+and writes a log there (`log.txt`).
 
-The optional file `/unreal/run.txt` holds the map on line 1 and the seconds
-on line 2. Without it the app runs the flyby (`Unreal`). The app writes
-`log.txt`, `frames.csv` and some pictures (`shot*.ppm`) in the same folder.
+## Controls
 
-## Build and install
+The game's own keys, which you can change in the menu (Options, Customize
+Controls). The badge has F1 to F6 only: hold Fn for F7 to F12, and Fn with
+the arrow keys for Page Up, Page Down, Home and End. The three space bars
+are all Space. A USB keyboard and a USB mouse also work. The power button
+leaves the game.
 
-You need ESP-IDF v6.0.2.
+## Install
+
+From the badge's app repository, once it has the app: Unreal is in the
+Games category. It installs to the SD card.
+
+Or build it yourself. You need ESP-IDF v6.0.2.
 
 ```
 git clone --recurse-submodules https://github.com/annejan/tanmatsu-unreal
 cd tanmatsu-unreal
 make badgelink
-make build   DEVICE=tanmatsu PSRAM_CODE_KB=1376
-make install DEVICE=tanmatsu PSRAM_CODE_KB=1376
+make build   DEVICE=tanmatsu RELEASE=1
+make install DEVICE=tanmatsu RELEASE=1
 make run     DEVICE=tanmatsu
 ```
 
 The app goes on the badge over BadgeLink. Do not flash it over a serial port.
-It needs 41 free pages of 64 KB in AppFS.
+It needs 43 free pages of 64 KB in AppFS. Without `RELEASE=1` you get the
+debug build, which also writes more to its log.
+
+The optional file `/unreal/run.txt` is for tests without hands: with a map
+name on line 1 and seconds on line 2, the app flies through that map,
+measures the speed and goes back to the launcher (`main/main.c` has the
+other forms).
 
 ## How it works
 
