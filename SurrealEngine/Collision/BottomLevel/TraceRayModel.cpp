@@ -9,7 +9,7 @@ CollisionHitList TraceRayModel::Trace(UActor* owner, UModel* model, const dvec3&
 	Model = model;
 	CollisionHitList hits;
 	Trace(origin, tmin, dirNormalized, tmax, visibilityOnly, &Model->Nodes.front(), hits);
-	std::stable_sort(hits.begin(), hits.end(), [](const auto& a, const auto& b) { return a.Fraction < b.Fraction; });
+	hits.stable_sort([](const auto& a, const auto& b) { return a.Fraction < b.Fraction; });
 	return hits;
 }
 
@@ -44,9 +44,19 @@ void TraceRayModel::Trace(const dvec3& origin, double tmin, const dvec3& dirNorm
 		polynode = &Model->Nodes[polynode->Plane];
 	}
 
+#ifdef SURREAL_BADGE
+	// In float with a margin: near the plane both sides are visited, as in double
+	const vec3 o = vec3(origin), target = o + vec3(dirNormalized) * (float)tmax;
+	const float margin = 0.5f;
+	float fromSide = o.x * node->PlaneX + o.y * node->PlaneY + o.z * node->PlaneZ - node->PlaneW;
+	float toSide = target.x * node->PlaneX + target.y * node->PlaneY + target.z * node->PlaneZ - node->PlaneW;
+	fromSide = std::abs(fromSide) < margin ? 0.0f : fromSide;
+	toSide = std::abs(toSide) < margin ? 0.0f : toSide;
+#else
 	dvec4 plane = { node->PlaneX, node->PlaneY, node->PlaneZ, -node->PlaneW };
 	double fromSide = dot(dvec4(origin, 1.0), plane);
 	double toSide = dot(dvec4(origin + dirNormalized * tmax, 1.0), plane);
+#endif
 
 	if (node->Front >= 0 && (fromSide >= 0.0 || toSide >= 0.0))
 		Trace(origin, tmin, dirNormalized, tmax, visibilityOnly, &Model->Nodes[node->Front], hits);
@@ -86,6 +96,49 @@ double TraceRayModel::NodeRayIntersect(const dvec3& origin, double tmin, const d
 {
 	if (node->NumVertices < 3 || (node->Surf >= 0 && Model->Surfaces[node->Surf].PolyFlags & PF_NotSolid))
 		return tmax;
+
+#ifdef SURREAL_BADGE
+	// The P4 has no double in hardware. First in float, with margins: what clearly misses
+	// returns here, all else goes on in double as before, so the result does not change.
+	{
+		const vec3 o = vec3(origin), d = vec3(dirNormalized), target = o + d * (float)tmax;
+		const float fs = o.x * node->PlaneX + o.y * node->PlaneY + o.z * node->PlaneZ - node->PlaneW;
+		const float ts = target.x * node->PlaneX + target.y * node->PlaneY + target.z * node->PlaneZ - node->PlaneW;
+		const float margin = 0.5f;
+		if ((fs > margin && ts > margin) || (fs < -margin && ts < -margin))
+			return tmax;
+
+		const BspVert* fv = &Model->Vertices[node->VertPool];
+		const vec3* fp = Model->Points.data();
+		const vec3& p0 = fp[fv[0].Vertex];
+		const vec3 T = o - p0;
+		vec3 e1 = fp[fv[1].Vertex] - p0;
+		bool near = false;
+		for (int i = 2; i < node->NumVertices && !near; i++)
+		{
+			const vec3 e2 = fp[fv[i].Vertex] - p0;
+			const vec3 P = cross(d, e2);
+			const float det = dot(e1, P);
+			// A ray that grazes the triangle's plane: leave it to the double code
+			if (det * det <= 1e-6f * dot(e1, e1) * dot(e2, e2))
+			{
+				near = true;
+				break;
+			}
+			const float inv_det = 1.0f / det;
+			const float u = dot(T, P) * inv_det;
+			const float edge = 0.01f;
+			if (u >= -edge && u <= 1.0f + edge)
+			{
+				const float w = dot(d, cross(T, e1)) * inv_det;
+				near = w >= -edge && u + w <= 1.0f + edge;
+			}
+			e1 = e2;
+		}
+		if (!near)
+			return tmax;
+	}
+#endif
 
 	// Test if plane is actually crossed.
 	dvec4 plane = { node->PlaneX, node->PlaneY, node->PlaneZ, -node->PlaneW };
