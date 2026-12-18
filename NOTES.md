@@ -51,8 +51,19 @@ The app repository waits until the game is fully playable (the human, 2026-12-17
 - Version 29 (`PSRAM_CODE_KB=1392`: 1376 is too small now): saving and loading (PC: save, load, save over the same slot, load: same place, same picture; a save of
   Vortex2 is 2.6 MB). Not on the badge yet. Each load or level change keeps the old level in memory, 3.7 MB: upstream
   has `GC::Collect()` in UnloadMap switched off. That comes next.
-- To do: saving (light maps and other data that this build drops are missing for the save file), settings kept after
-  quitting, sound, music, level changes, long play and its memory, the 27 s load, a screen when there is no game data.
+- Version 30, badge (`PSRAM_CODE_KB=1392`), scripted: New Game, all 35 movers of Vortex2, a save and a load. No crash,
+  internal RAM 47 KB free (13 KB in version 29). The second save failed ("stoi (value = [0])": the settings writer read
+  `Key[0]=` as an index, IniFile.cpp), and the second load ran out of PSRAM.
+- Version 31 (`PSRAM_CODE_KB=1408`): a level change or a load frees the old level package and the packages of content
+  that nothing uses anymore (PackageManager `FreePackages`, `UnusedPackages`). `array = {}` kept its memory, so the mip
+  cache never gave any back (Array.h). Saving loads only what goes into the file. PC: memory stays at 13.2 MB over six
+  loads (39 MB before), the whole campaign through the real exits runs (Vortex2 to ExtremeDGen, 34 levels), heap at
+  most 28.6 MB (Bluff, which alone is 24.8 MB). AddressSanitizer: saving, loading and a level change clean.
+- ExtremeDGen's exit to ExtremeDark does not fire when the script stands in it (same on the PC). To look at.
+- Version 31, badge: NyLeve fell to 0.3 pictures a second: slow pictures give long steps, and its flies and fish need
+  far more work for a long step (PC: 120 times the work at 2.5 s). Steps are now 0.1 s at most: 3.5 pictures a second,
+  260 ms of game logic. Still too slow; next to profile.
+- To do: NyLeve's speed, sound, music, long play, the 27 s load, a screen when there is no game data.
 
 ## Badge results (2026-12-17, DmDeathFan, 400x240, nobody at the badge)
 
@@ -296,4 +307,7 @@ must be measured on the SD card.
 - `int32_t` is `long` on the P4: C++ template specialisations for `int32_t` do not match `int`, and a general template takes the call without a warning. Add the `int` ones, and a `static_assert` in the general template. Source: VM/ExpressionValue.h. Badge: yes (960 to 278 ms a frame). Belongs: scaffold/toolchain.md.
 - A C++ throw is slow: `linear_search_fdes` in a profile means exceptions, also those that are caught quietly. Source: run 2's profile. Badge: yes. Belongs: symptoms/6-slow.md.
 - `(int)(int64_t)f` in a span loop calls `__fixsfdi` in ROM: 18% of a frame. Convert to `int` when the value fits. Source: badge/SoftRenderDevice.cpp `wrapToInt`. Badge: the 18% yes. Belongs: symptoms/6-slow.md.
+- An engine that steps by the real frame time can spiral: a slow frame gives a long step, and swarms (NyLeve's flies) need more than linear work for it. Cap the step. Source: Engine.cpp `CalcTimeElapsed`. Badge: yes (0.3 to 3.5 pictures a second). Belongs: symptoms/6-slow.md.
+- A container class with `operator=(std::initializer_list)` keeps its capacity on `x = {}`, which does not reach the move assignment: a cache that "frees" that way never gives memory back. Source: Utils/Array.h. Badge: yes. Belongs: storage-memory.md.
+- A badge MCP claim runs out while a long test runs: claim for the whole test with room to spare. Badge: yes. Belongs: shared-badge.md.
 - To compare pictures of two builds, fix the frame time and run the old build twice first: the rest is noise. Source: Engine.cpp `BADGE_FRAME_TIME`. Badge: no. Belongs: diagnostics.md.

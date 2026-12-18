@@ -183,6 +183,10 @@ void app_main(void) {
             profiling          = strncmp(line, "profile", 7) == 0;
             ue_profile_drawing = strncmp(line, "profile drawing", 15) == 0;
         }
+        if (playing && fgets(line, sizeof(line), f) != NULL) { // Play: the profiler on line 4
+            profiling          = strncmp(line, "profile", 7) == 0;
+            ue_profile_drawing = strncmp(line, "profile drawing", 15) == 0;
+        }
         fclose(f);
     }
     ESP_LOGI(TAG, "%s start: %s, %d s; PSRAM %u free (largest %u), internal %u free", playing ? "PLAY" : "AUTORUN", map, seconds,

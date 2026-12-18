@@ -248,7 +248,7 @@ static int Run(const char* folder, const char* map)
 			// A script error costs an exception, 100 ms and more: show the first ones, count all
 			static int lines;
 			if (line.Text.find("rror") != std::string::npos) { ScriptErrors++; lines = 8; }
-			if (line.Text.find("Missing game file") != std::string::npos || line.Text.find("could not load") != std::string::npos || line.Text.find("Saved game") != std::string::npos || line.Text.find("Saving error") != std::string::npos)
+			if (line.Text.find("Missing game file") != std::string::npos || line.Text.find("could not load") != std::string::npos || line.Text.find("Saved game") != std::string::npos || line.Text.find("Saving error") != std::string::npos || line.Text.find("Unloaded") == 0)
 			{
 				tpk_sdlog_printf("UE log %s: %s\n", line.Source.c_str(), line.Text.c_str());
 				return;
