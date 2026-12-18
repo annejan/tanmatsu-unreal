@@ -1,5 +1,6 @@
 #include "Precomp.h"
 #include "MipCache.h"
+#include "BadgeAudio.h"
 #include "BadgeStats.h"
 #include "Packages/Engine/Resources/Textures/UBitmap.h"
 #include "Package/PackageManager.h"
@@ -68,9 +69,9 @@ size_t MipCache::Purge()
 	return before - Held;
 }
 
-// Out of memory: give back the pixels, then new tries again. Nothing more to give: bad_alloc.
+// Out of memory: give back the pixels, then the sounds, then new tries again. Nothing more to give: bad_alloc.
 static const bool HandlerSet = [] {
-	std::set_new_handler([] { if (MipCache::Purge() == 0) throw std::bad_alloc(); });
+	std::set_new_handler([] { if (MipCache::Purge() == 0 && BadgeAudio::Purge() == 0) throw std::bad_alloc(); });
 	return true;
 }();
 

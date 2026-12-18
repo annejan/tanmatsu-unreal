@@ -109,6 +109,8 @@ bool BadgeFrame(long long tick, long long draw)
 			fflush(wav);
 		}
 	}
+	if (getenv("HEAPPROF_FRAME") && FrameNo + 1 == atoi(getenv("HEAPPROF_FRAME"))) // The heap in play (heapprof.so)
+		if (auto dump = (void (*)())dlsym(RTLD_DEFAULT, "heapprof_dump")) dump();
 	if (++FrameNo % 30 == 0)
 	{
 		fprintf(stderr, "FRAME %d tick %.2f M draw %.2f M | per frame: surfaces %ld mesh %ld tiles %ld pixels %ld\n", FrameNo, t / 30e6, d / 30e6,

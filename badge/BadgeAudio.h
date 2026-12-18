@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 
 #include <memory>
@@ -25,6 +26,9 @@ namespace BadgeAudio
 
 	// The package is freed: forget the samples read from it.
 	void ForgetPackage(Package* package);
+
+	// Out of memory: drop the samples that no voice plays. Bytes given back.
+	size_t Purge();
 
 	// For the heartbeat: voices that play, KB of samples held, times Fill found the lock taken.
 	void Stats(int& voices, int& kilobytes, uint32_t& busy);

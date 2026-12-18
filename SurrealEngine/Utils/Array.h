@@ -1,5 +1,7 @@
 #pragma once
 
+#include <new>
+
 #include <initializer_list>
 #include <iterator>
 #include <cstdlib>
@@ -305,6 +307,16 @@ public:
 		{
 			Array copy;
 			copy._data = (T*)std::malloc(new_cap * sizeof(T));
+#ifdef SURREAL_BADGE
+			// As operator new does: the new_handler gives back cached memory (MipCache.cpp), then try again
+			while (!copy._data)
+			{
+				std::new_handler handler = std::get_new_handler();
+				if (!handler) throw std::bad_alloc();
+				handler();
+				copy._data = (T*)std::malloc(new_cap * sizeof(T));
+			}
+#endif
 			if (!copy._data) throw std::bad_alloc();
 			copy._capacity = new_cap;
 

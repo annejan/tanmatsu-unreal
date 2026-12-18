@@ -765,6 +765,7 @@ void Engine::UnloadMap()
 		size_t before = GC::GetStats().memoryUsage;
 		packages->FreePackages(dying);
 		LogMessage("Unloaded " + std::to_string(dying.size()) + " packages, " + std::to_string((before - GC::GetStats().memoryUsage) / 1024) + " KB of objects");
+		BadgeHeap("unloaded");
 	}
 #else
 	if (oldPackage)

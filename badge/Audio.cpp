@@ -57,9 +57,10 @@ public:
 
 static std::mutex Mutex; // The engine (core 0) against the sound task (core 1)
 static std::vector<Voice> Voices;
+static std::recursive_mutex CacheMutex; // The engine reads sounds, any thread can purge (the new_handler)
 static std::vector<std::shared_ptr<SoundData>> Cache; // The samples read, at most CacheBudget bytes
 static size_t CacheBytes = 0;
-static const size_t CacheBudget = 1536 * 1024;
+static const size_t CacheBudget = 1024 * 1024;
 static uint32_t Clock = 0;
 static std::unique_ptr<BadgeMusic> Music;
 static int32_t MusicVolume = 0; // 0 to 256
@@ -69,6 +70,7 @@ static int32_t Gain(float volume) { return (int32_t)std::lround(std::clamp(volum
 // Read the sound's WAV from its package: fmt, data and smpl (the loop)
 static std::shared_ptr<SoundData> ReadSound(USound* sound)
 {
+	std::lock_guard<std::recursive_mutex> cacheLock(CacheMutex);
 	for (auto& d : Cache)
 		if (d->Sound == sound) { d->LastUsed = ++Clock; return d; }
 	if (!sound->Source || sound->FileSize < 44 || sound->Format != NameString("wav")) return nullptr;
@@ -261,15 +263,32 @@ std::unique_ptr<AudioSource> BadgeAudio::OpenSong(UMusic*, int) { return nullptr
 
 void BadgeAudio::ForgetPackage(Package* package)
 {
-	std::lock_guard<std::mutex> lock(Mutex);
-	for (Voice& v : Voices)
-		if (v.Data && v.Data->Source == package) { v.Active = false; v.Data.reset(); }
+	{
+		std::lock_guard<std::mutex> lock(Mutex);
+		for (Voice& v : Voices)
+			if (v.Data && v.Data->Source == package) { v.Active = false; v.Data.reset(); }
+	}
+	std::lock_guard<std::recursive_mutex> cacheLock(CacheMutex);
 	for (size_t i = Cache.size(); i-- > 0;)
 		if (Cache[i]->Source == package)
 		{
 			CacheBytes -= Cache[i]->Bytes.size();
 			Cache.erase(Cache.begin() + i);
 		}
+}
+
+size_t BadgeAudio::Purge()
+{
+	std::unique_lock<std::recursive_mutex> cacheLock(CacheMutex, std::try_to_lock);
+	if (!cacheLock.owns_lock()) return 0; // Another thread reads a sound
+	const size_t before = CacheBytes;
+	for (size_t i = Cache.size(); i-- > 0;)
+		if (Cache[i].use_count() == 1) // No voice plays it
+		{
+			CacheBytes -= Cache[i]->Bytes.size();
+			Cache.erase(Cache.begin() + i);
+		}
+	return before - CacheBytes;
 }
 
 void BadgeAudio::Stats(int& voices, int& kilobytes, uint32_t& busy)
@@ -289,6 +308,7 @@ public:
 	~BadgeAudioDevice() override
 	{
 		std::lock_guard<std::mutex> lock(Mutex);
+		std::lock_guard<std::recursive_mutex> cacheLock(CacheMutex);
 		Voices.clear();
 		Cache.clear();
 		CacheBytes = 0;
@@ -298,7 +318,7 @@ public:
 	void AddSound(USound*) override { }
 	void RemoveSound(USound* sound) override
 	{
-		std::lock_guard<std::mutex> lock(Mutex);
+		std::lock_guard<std::recursive_mutex> cacheLock(CacheMutex);
 		for (size_t i = Cache.size(); i-- > 0;)
 			if (Cache[i]->Sound == sound) { CacheBytes -= Cache[i]->Bytes.size(); Cache.erase(Cache.begin() + i); }
 	}
