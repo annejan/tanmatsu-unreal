@@ -115,6 +115,11 @@ The app repository waits until the game is fully playable (the human, 2026-12-17
   mixer for 7 voices, far more than its instructions: it ran from PSRAM code, which core 1's drawing evicts from
   the cache. Version 44: output at 22050 Hz (Unreal's sounds are 22050 and 11025 Hz) and the mixer in IRAM:
   mixing 13.0% of core 1 (music 7.8%), Chizra 12.6 pictures a second, pixels 31 ms (35 before).
+- Version 44 played by the user: short full-screen light-blue blinks in play and in the menu, not in the flyby.
+  Cause as in tanmatsu-fallout and tanmatsu-halflife: heap_caps_get_largest_free_block() in the 10 s heartbeat
+  (and in the failed-allocation report) walks the PSRAM heap with interrupts off. Version 45 logs the free size only,
+  and main/refresh_watch.c (from tanmatsu-halflife) logs late refreshes with the interrupted code.
+  No music after the flyby in that session: Vortex2 has no song (PC: "Map Vortex2, music none"); NyLeve plays Dusk.
 - To do: Chizra and NyLeve game logic (traces: the double
   setup per trace and the AABB sweep), TerraLift's drawing, the 27 s load, a screen when there is no game data.
 
