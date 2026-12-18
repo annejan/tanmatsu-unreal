@@ -350,6 +350,26 @@ SkyTown read 42 and 70 MB in 240 frames, because the camera jumps; walking
 must be measured on the SD card.
 
 ## Lessons for the skill
+- Light-blue full-screen blinks in play and in the menu, not in a benchmark run: the third port where the cause was
+  `heap_caps_get_largest_free_block()` in the heartbeat (every 10 s, and in a failed-allocation callback). The
+  benchmark had its own heartbeat without it, which is why the flyby never blinked. Copying tanmatsu-halflife's
+  `main/refresh_watch.c` (wrap `dw_gdma_channel_enable_ctrl`) proved the fix: 0 late refreshes in a 9-minute
+  session, longest 16.7 ms. Grep a new port for the call before the first playtest. Source: components/unreal/port/
+  ue_test.cpp, main/refresh_watch.c (a4c4e96). Badge: yes. Belongs: symptoms/5-picture.md.
+- GitHub Actions can be off on a new public repository (not a fork) while the account's other repositories run CI:
+  the push of the tag made no run. Check `gh api repos/<owner>/<repo>/actions/permissions` before the tag; turning
+  it on is the human's call. The workflow's `workflow_dispatch` input `tag` then built and released the existing
+  tag without moving it. Source: .github/workflows/build.yml (85ad5ca). Badge: n/a. Belongs: release.md.
+- An app installed with `appfs_install` (badgelink) has no icon in the launcher: the launcher reads metadata from
+  /sd/apps/<slug> or /int/apps/<slug>. Test the app repository package as it will land: `make install-sd BIN=<CI
+  binary> SD_APP_DIR=/sd/apps/<slug> APP_EXECUTABLE=<name>.bin`, plus LICENSE (install-sd does not copy it).
+  Source: port-kit/port-kit.mk. Badge: yes. Belongs: release.md, checklist step 13.
+- Badge sound mixer: output at the game's own sample rate (Unreal: 22050 Hz) halves the mixing; libxmp's mixer at
+  -O2 instead of -Os gained nothing measurable. Source: sdkconfigs/tanmatsu (bd4b21d), components/libxmp/
+  CMakeLists.txt (cc811be). Badge: yes. Belongs: audio.md.
+- A tracker song can be played straight from the game's package file with `xmp_load_module_from_callbacks`
+  (read/seek/tell over the file): no copy of the song in memory. Source: SurrealEngine badge/Audio.cpp (v40).
+  Badge: yes. Belongs: audio.md.
 - Code that runs from PSRAM or flash on core 1 shares the cache with the drawing there: a small sound mixer took
   10% of core 1 for 7 voices until it moved to IRAM (IRAM_ATTR, about 1 KB). Time each part of the sound task
   separately in the heartbeat. Source: SurrealEngine badge/Audio.cpp (v44). Badge: yes. Belongs: audio.md.
@@ -390,6 +410,6 @@ must be measured on the SD card.
 - `thread_local` in code that a static constructor reaches resets the P4 at start: constructors run before FreeRTOS has tasks and TLS. Source: UObject.h `TryCast`. Badge: yes (version 35). Belongs: scaffold/toolchain.md.
 - On the P4, `dynamic_cast` compares type names with `strcmp` (libsupc++ has its own `type_info::operator==` copies, which `--wrap` cannot reach): cache the result per vtable. Source: UObject.h `TryCast`. Badge: yes (12% of game logic). Belongs: symptoms/6-slow.md.
 - `std::stable_sort` takes a heap buffer on each call: a malloc and a lock on the P4. Use an insertion sort for short lists. Source: CollisionHit.h. Badge: yes. Belongs: symptoms/6-slow.md.
-- After a few levels the PSRAM has no big blocks left: read big objects from the file through a window, not into one buffer. Log the largest free block with the free memory. Source: ObjectStream.h. Badge: yes (`bad_alloc` with 4 MB free). Belongs: storage-memory.md.
+- After a few levels the PSRAM has no big blocks left: read big objects from the file through a window, not into one buffer. Do not log the largest free block in a heartbeat: `heap_caps_get_largest_free_block()` walks the heap with interrupts off and the panel blinks light blue (next lesson). Source: ObjectStream.h. Badge: yes (`bad_alloc` with 4 MB free). Belongs: storage-memory.md.
 - To move double code to float, keep the double code and check each float result against it over a long scripted run first (counters to stderr), then remove the check. Source: TraceRayModel.cpp, TraceTest.cpp. Badge: no. Belongs: diagnostics.md.
 - To compare pictures of two builds, fix the frame time and run the old build twice first: the rest is noise. Source: Engine.cpp `BADGE_FRAME_TIME`. Badge: no. Belongs: diagnostics.md.
