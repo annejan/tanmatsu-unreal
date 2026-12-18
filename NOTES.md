@@ -150,8 +150,18 @@ The Steam GOTY edition (436), folder `/sd/ut`. The game picker in `main/main.c` 
 - Version 51: walking does half of the traces (one for the step down, none again after a free step). PC: 13 to 19% less game
   logic. Badge, the same scripted match, averages of 80 to 90 s: version 49 7.5 pictures a second (tick 105 ms), 50 8.3 (90 ms),
   51 8.4 (85 ms). The bots play differently each time: small differences say nothing.
-- To try: `UActor::TickPhysics` steps by 20 ms, so a frame of 120 ms moves each bot six times. Longer steps for bots change how
-  they move: compare first.
+- Version 53: pawns that are not the player walk in steps of 60 ms, not 20 (`BADGE_WALK_STEP` on the PC). Over 64 bot
+  matches the bots moved the same, for 25% less game logic. `BADGE_BOTS=1` on the PC reports the speed of each bot and the
+  seconds that it wants to move and stays in place. That report showed bots stuck for 15.5% of the time, for reasons in
+  SurrealEngine, all fixed:
+  - `MoveTimer` never went below zero, so a blocked move never ended.
+  - `PickWallAdjust` stepped aside by 1 unit. Now it looks for a jump over, or a place at a side from where the way is free.
+  - `MoveTo`, `StrafeTo` and the others changed the acceleration one tick late: the pawn hit the wall again, and that
+    ended the side step. This one counted most (13% to 6.5%).
+  - A pawn heard of walls that it only brushed past (`MinHitWall` was not used).
+  - On a wall that leans over, the slide pointed into the floor. The player had this too.
+  - A fall in a corner of two walls stopped there for good.
+  Now 3.9% stuck, speed 217 from 172 units a second, and game logic 8.0 M instructions a frame from 12.1 M (120 ms frames).
 - SurrealEngine's own desktop CI on the branch `surrealengine` starts by hand only (the user's decision, 2026-12-18).
 
 ## Badge results (2026-12-17, DmDeathFan, 400x240, nobody at the badge)
