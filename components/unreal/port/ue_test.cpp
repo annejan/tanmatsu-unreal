@@ -163,7 +163,7 @@ bool BadgeFrame(long long tick, long long draw)
 				uint32_t busy = 0;
 				BadgeAudio::Stats(voices, kilobytes, busy);
 				const uint32_t mixUs = SoundUs.exchange(0);
-				tpk_sdlog_printf("UE sound: %d voices, %d KB of samples, mixing %.1f%% of core 1\n", voices, kilobytes, mixUs * 100.0 / (now - second));
+				tpk_sdlog_printf("UE sound: %d voices, %d KB of samples, mixing %.1f%% of core 1 (music %.1f%%)\n", voices, kilobytes, mixUs * 100.0 / (now - second), busy * 100.0 / (now - second));
 			}
 			if (ue_script[0]) BadgeScript::ShowPlayer();
 			second = now;
