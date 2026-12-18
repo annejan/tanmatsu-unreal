@@ -50,3 +50,6 @@ idf_component_register(
 target_compile_definitions(${COMPONENT_LIB} PUBLIC LIBXMP_STATIC)
 target_compile_definitions(${COMPONENT_LIB} PRIVATE LIBXMP_CORE_PLAYER HAVE_POWF)
 target_compile_options(${COMPONENT_LIB} PRIVATE -w -Os)
+# The mixer runs for each sample: built for speed (19.8% of core 1 with -Os in Chizra)
+set_source_files_properties(${X}/src/mixer.c ${X}/src/mix_all.c ${X}/src/virtual.c ${X}/src/player.c ${X}/src/effects.c ${X}/src/lfo.c ${X}/src/period.c
+	TARGET_DIRECTORY ${COMPONENT_LIB} PROPERTIES COMPILE_OPTIONS "-O2")
