@@ -103,7 +103,12 @@ The app repository waits until the game is fully playable (the human, 2026-12-17
   crash; Bluff from VeloraEnd at 4.7-5.3 pictures a second with 0.5 MB PSRAM free at the least (no purge needed).
   Mixing takes 1.5-8% of core 1 (13 voices: 8%). No music in Bluff, DasaPass, DasaCellars: the largest block was
   2.1-2.9 MB and a song needs twice its size plus 1.5 MB, because libxmp loads from a copy in memory.
-- To do: music from the package file through libxmp's callbacks (no copy in memory); Chizra and NyLeve game logic (traces: the double
+- Version 40: libxmp reads the song from its package file (xmp_load_module_from_callbacks): a song needs its own
+  size plus 2.5 MB free, no copy in memory. PC: S3M and IT (QueenSong) load.
+- Version 41: every pawn probing SeePlayer checked every other living pawn (three traces each, every 0.2-0.4 s), and
+  the monsters then reacted to each other. UE1 shows only bIsPlayer pawns. PC game tick: Chizra 54.8M to 3.8M
+  instructions a frame, NyLeve 7.0M to 2.9M (and it no longer grows with the fly swarm). Campaign unchanged.
+- To do: Chizra and NyLeve game logic (traces: the double
   setup per trace and the AABB sweep), TerraLift's drawing, the 27 s load, a screen when there is no game data.
 
 ## Badge results (2026-12-17, DmDeathFan, 400x240, nobody at the badge)
@@ -327,6 +332,9 @@ SkyTown read 42 and 70 MB in 240 frames, because the camera jumps; walking
 must be measured on the SD card.
 
 ## Lessons for the skill
+- Profile the game tick by inclusive cost before speeding up its leaves: four rounds made Chizra's traces faster,
+  while one call site (UPawn tick: each monster's SeePlayer check against each other pawn, which UE1 never did) was
+  most of them. Source: SurrealEngine UPawn_Tick.cpp (v41). Badge: to test. Belongs: symptoms/6-slow.md.
 - A container with its own malloc (SurrealEngine's Array) skips the new_handler: a cache that gives memory back from
   the handler never sees those allocations fail. Call the handler and retry, as operator new does. Source:
   SurrealEngine Utils/Array.h reserve (9474c5d7). Badge: yes (VeloraEnd to Bluff passes in version 39). Belongs: storage-memory.md.
