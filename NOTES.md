@@ -79,6 +79,9 @@ The app repository waits until the game is fully playable (the human, 2026-12-17
 - Frame rates in the version 33 campaign run (pictures a second, game logic / drawing in ms): Vortex2 8-12, NyLeve
   3.4-11.7 (logic up to 276), Dig 4-8, Dug 9-20, Passage 4-8 (logic 210), Chizra 1.6-3.7 (logic 400-570, flies and
   fish), Ceremony 6-8, Dark 11, Harobed 7, TerraLift 4.8 (drawing 170).
+- Version 36, same campaign script on the badge: all 9 level changes, 3 saves, loads, no crash. Pictures a second:
+  Vortex2 7-12, NyLeve 4.7-13.7, Dig 6-9, Dug 13, Passage 7.5-13, Chizra 2.6-4.2 (logic 264-367 ms), Ceremony 7-8,
+  Dark 8-12, Harobed 10-13, TerraLift 4.8 (drawing 178 ms).
 - To do: Chizra and NyLeve game logic (traces: the double setup per trace and the AABB sweep), TerraLift's drawing,
   ExtremeDGen's exit, sound, music, the 27 s load, a screen when there is no game data.
 
