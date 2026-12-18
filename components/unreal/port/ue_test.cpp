@@ -41,6 +41,7 @@
 #include "tpk_sdlog.h"
 
 extern "C" void refresh_watch_log(void);
+extern "C" bool ue_display_ready; // main.c: the game picker set the display up
 static std::atomic<uint32_t> SoundUs; // Time in the mixer since the last heartbeat
 #include "ue_port.h"
 
@@ -243,7 +244,7 @@ static int Run(const char* folder, const char* map)
 {
 	Folder = folder;
 	for (uint16_t*& p : Pictures) p = tpk_display_alloc_buffer(400, 240);
-	if ((!Times && !Playing) || !Pictures[0] || !Pictures[1] || tpk_display_init(400, 240) != ESP_OK) { tpk_sdlog_printf("UE no memory for the test\n"); return 1; }
+	if ((!Times && !Playing) || !Pictures[0] || !Pictures[1] || (ue_display_ready ? tpk_display_set_picture_size(400, 240) : tpk_display_init(400, 240)) != ESP_OK) { tpk_sdlog_printf("UE no memory for the test\n"); return 1; }
 	FindPanelBuffers();
 	setenv("HOME", folder, 1);
 	// Each allocation that fails, before the new_handler gives back cached memory: its size and the free PSRAM.

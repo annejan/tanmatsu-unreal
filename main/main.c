@@ -38,11 +38,15 @@
 static char const TAG[] = "unreal";
 
 #define SD_ROOT      "/sd"
-#define DATA_DIR     SD_ROOT "/unreal"
+#define DATA_DIR     SD_ROOT "/unreal"  // the app's own folder: log, run.txt, the last game picked
+#define UT_DIR       SD_ROOT "/ut"
 #define ENGINE_STACK (512 * 1024)
 #define LOAD_SECONDS 240  // the longest start and load before we give up
 
 static char map[64]  = "";  // none: the game's own start, the castle
+static const char* game_dir = DATA_DIR;  // Unreal in /unreal, Unreal Tournament in /ut
+#define LAST_GAME_FILE DATA_DIR "/game.txt"
+bool ue_display_ready;  // the picker set the display up: ue_test.cpp only sets the picture size
 static bool playing  = true;
 static int  seconds  = 120;  // one flyby is 52 s, a tour of other maps 384 frames
 static bool profiling;
@@ -147,6 +151,89 @@ static bool have_file(const char* path) {
     return stat(path, &st) == 0;
 }
 
+static bool have_game(const char* dir) {
+    char a[64], b[64];
+    snprintf(a, sizeof(a), "%s/System/Engine.u", dir);
+    snprintf(b, sizeof(b), "%s/System/Default.ini", dir);
+    return have_file(a) && have_file(b);
+}
+
+// Both games on the card: a menu, with the last one picked first. Up and down
+// or 1 and 2 choose, Enter or Space starts, Esc goes back to the launcher.
+static const char* pick_game(void) {
+    static const char* const dirs[2]   = {DATA_DIR, UT_DIR};
+    static const char* const titles[2] = {"Unreal", "Unreal Tournament"};
+    int choice = 0;
+    FILE* f = fopen(LAST_GAME_FILE, "r");
+    if (f != NULL) {
+        char line[16] = "";
+        if (fgets(line, sizeof(line), f) != NULL && strncmp(line, "ut", 2) == 0) {
+            choice = 1;
+        }
+        fclose(f);
+    }
+    const int w   = 400;
+    const int h   = 240;
+    uint16_t* pic = tpk_display_alloc_buffer(w, h);
+    if (pic == NULL || tpk_display_init(w, h) != ESP_OK) {
+        return dirs[choice];
+    }
+    ue_display_ready    = true;
+    QueueHandle_t input = NULL;
+    bsp_input_get_queue(&input);
+    if (input != NULL) {
+        xQueueReset(input);
+    }
+    exit_in(600);
+    for (;;) {
+        memset(pic, 0, (size_t)w * h * sizeof(uint16_t));
+        draw_text(pic, w, 120, 70, 0xfc00, "Choose a game");
+        for (int i = 0; i < 2; i++) {
+            char line[40];
+            snprintf(line, sizeof(line), "%s %d  %s", i == choice ? ">" : " ", i + 1, titles[i]);
+            draw_text(pic, w, 104, 100 + i * 20, i == choice ? 0xffff : 0x8410, line);
+        }
+        draw_text(pic, w, 40, 180, 0x8410, "Up, down, Enter.  Esc: back");
+        tpk_display_present(pic);
+        bsp_input_event_t event;
+        if (input == NULL || xQueueReceive(input, &event, portMAX_DELAY) != pdTRUE) {
+            break;
+        }
+        bool start = false;
+        if (event.type == INPUT_EVENT_TYPE_NAVIGATION && event.args_navigation.state) {
+            switch (event.args_navigation.key) {
+                case BSP_INPUT_NAVIGATION_KEY_UP: choice = 0; break;
+                case BSP_INPUT_NAVIGATION_KEY_DOWN: choice = 1; break;
+                case BSP_INPUT_NAVIGATION_KEY_RETURN:
+                case BSP_INPUT_NAVIGATION_KEY_SPACE_L:
+                case BSP_INPUT_NAVIGATION_KEY_SPACE_M:
+                case BSP_INPUT_NAVIGATION_KEY_SPACE_R: start = true; break;
+                case BSP_INPUT_NAVIGATION_KEY_ESC:
+                    run_magic = 0;
+                    bsp_device_restart_to_launcher();
+                    break;
+                default: break;
+            }
+        } else if (event.type == INPUT_EVENT_TYPE_KEYBOARD && (event.args_keyboard.ascii == '1' || event.args_keyboard.ascii == '2')) {
+            choice = event.args_keyboard.ascii - '1';
+            start  = true;
+        }
+        if (start) {
+            break;
+        }
+    }
+    memset(pic, 0, (size_t)w * h * sizeof(uint16_t));
+    draw_text(pic, w, 140, 110, 0xffff, "Loading...");
+    tpk_display_present(pic);
+    tpk_display_present_wait_ms(500);
+    f = fopen(LAST_GAME_FILE, "w");
+    if (f != NULL) {
+        fputs(choice ? "ut\n" : "unreal\n", f);
+        fclose(f);
+    }
+    return dirs[choice];
+}
+
 // Leaves even when the engine hangs: above its priority, on the other core.
 static void guard_task(void* arg) {
     vTaskDelay(pdMS_TO_TICKS((LOAD_SECONDS + seconds) * 1000));
@@ -157,7 +244,7 @@ static void engine_task(void* arg) {
     if (profiling && !ue_profile_drawing) {
         tpk_profiler_start(xTaskGetCurrentTaskHandle(), 0);
     }
-    const int rc = playing ? ue_play(DATA_DIR, map) : ue_speed_test(DATA_DIR, map, seconds);
+    const int rc = playing ? ue_play(game_dir, map) : ue_speed_test(game_dir, map, seconds);
     if (profiling) {
         tpk_profiler_stop(DATA_DIR "/profile.bin");
     }
@@ -212,16 +299,17 @@ void app_main(void) {
 
     char elf[17];
     esp_app_get_elf_sha256(elf, sizeof(elf));
-    ESP_LOGI(TAG, "Unreal speed test, ELF %s", elf);
+    ESP_LOGI(TAG, "Unreal, ELF %s", elf);
     tpk_crashlog_report();
     tpk_crashlog_report_stall();
     tpk_sdlog_flush();
     if (crashed || unfinished) {
         ue_leave("the last run crashed or hung, see above");
     }
-    if (!have_file(DATA_DIR "/System/Engine.u") || !have_file(DATA_DIR "/System/Default.ini") ||
-        !have_file(DATA_DIR "/Maps/Unreal.unr")) {
-        ESP_LOGE(TAG, "No game data in " DATA_DIR);
+    const bool have_unreal = have_game(DATA_DIR);
+    const bool have_ut     = have_game(UT_DIR);
+    if (!have_unreal && !have_ut) {
+        ESP_LOGE(TAG, "No game data in " DATA_DIR " or " UT_DIR);
         tpk_sdlog_flush();
         tpk_sdlog_stop();
         static const char* lines[] = {
@@ -230,8 +318,9 @@ void app_main(void) {
             "Copy these folders of your own Unreal",
             "(Unreal Gold 226 from Steam or GOG)",
             "to /unreal on the SD card:",
-            "",
             "  Maps  Music  Sounds  System  Textures",
+            "and those of Unreal Tournament (UT99,",
+            "GOTY edition) to /ut.",
             "",
             "Press any key to go back.",
         };
@@ -239,14 +328,28 @@ void app_main(void) {
         return;
     }
 
+    const char* forced_game = NULL;  // run.txt names the game
     FILE* f = fopen(DATA_DIR "/run.txt", "r");
     if (f != NULL) {
         char line[64];
         if (fgets(line, sizeof(line), f) != NULL) {
-            line[strcspn(line, " \r\n")] = '\0';
-            playing                     = strcmp(line, "play") == 0;
+            line[strcspn(line, "\r\n")] = '\0';
+            // "play ut", or a test map as "ut:DM-Deck16][": Unreal Tournament
+            if (strcmp(line, "play ut") == 0 || strncmp(line, "ut:", 3) == 0) {
+                forced_game = UT_DIR;
+                if (line[0] == 'u') {
+                    memmove(line, line + 3, strlen(line + 3) + 1);
+                }
+            } else if (strncmp(line, "play", 4) == 0 && line[4] != '\0') {
+                forced_game = DATA_DIR;
+            }
+            line[strcspn(line, " ")] = '\0';
+            playing                  = strcmp(line, "play") == 0;
             if (!playing) {
                 strcpy(map, line[0] != '\0' ? line : "Unreal");
+                if (forced_game == NULL) {
+                    forced_game = DATA_DIR;
+                }
             }
         }
         if (fgets(line, sizeof(line), f) != NULL && playing) {
@@ -270,6 +373,14 @@ void app_main(void) {
         fclose(f);
     }
     // Free sizes only: heap_caps_get_largest_free_block() walks the heap with interrupts off (light-blue blinks)
+    if (forced_game != NULL && have_game(forced_game)) {
+        game_dir = forced_game;
+    } else if (have_unreal && have_ut) {
+        game_dir = pick_game();
+    } else {
+        game_dir = have_ut ? UT_DIR : DATA_DIR;
+    }
+    ESP_LOGI(TAG, "Game in %s", game_dir);
     ESP_LOGI(TAG, "%s start: %s, %d s; PSRAM %u free, internal %u free", playing ? "PLAY" : "AUTORUN", map, seconds,
              (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM), (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
     tpk_sdlog_flush();
