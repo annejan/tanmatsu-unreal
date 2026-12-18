@@ -1,5 +1,8 @@
 
 #include "Precomp.h"
+#include <algorithm>
+#include <climits>
+#include <functional>
 #include "UPawn.h"
 #include "Packages/Engine/Actors/Info/ULevelInfo.h"
 #include "Packages/Engine/Actors/NavigationPoint/UNavigationPoint.h"
@@ -336,6 +339,70 @@ UNavigationPoint* UPawn::FindClosestNavPoint(vec3 location)
 	return nullptr;
 }
 
+// The travel distance to each navigation point from the nearest end point, INT_MAX when there is no way; visitedWeight
+// is each point's index. One search for all: FindPathToEndPoint() from each item cost half the game logic with five bots.
+std::vector<int> UPawn::MeasureFromEndPoints()
+{
+	NavigationLinks& nav = XLevel()->NavLinks;
+	const Array<LevelReachSpec>& reachSpecs = XLevel()->ReachSpecs;
+	size_t count = 0;
+	bool same = true;
+	for (UNavigationPoint* p = Level()->NavigationPointList(); p; p = p->nextNavigationPoint(), count++)
+	{
+		p->visitedWeight() = (int)count;
+		same = same && count < nav.Points.size() && nav.Points[count] == p;
+	}
+	if (!same || count != nav.Points.size())
+	{
+		// From upstreamPaths, as FindPathToEndPoint() goes: Paths is not its mirror image (each has room for 16)
+		nav.Points.clear();
+		nav.Links.clear();
+		for (UNavigationPoint* p = Level()->NavigationPointList(); p; p = p->nextNavigationPoint()) nav.Points.push_back(p);
+		std::vector<std::pair<int, NavigationLinks::Link>> links;
+		for (size_t to = 0; to < count; to++)
+			for (int index : nav.Points[to]->upstreamPaths())
+			{
+				if (index < 0 || (size_t)index >= reachSpecs.size()) break;
+				UNavigationPoint* from = reachSpecs[index].startActor;
+				const int f = from ? from->visitedWeight() : -1;
+				if (f >= 0 && (size_t)f < count && nav.Points[f] == from) links.push_back({ f, { index, (int)to } });
+			}
+		std::sort(links.begin(), links.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+		nav.First.assign(count + 1, 0);
+		for (const auto& l : links) { nav.First[l.first + 1]++; nav.Links.push_back(l.second); }
+		for (size_t i = 0; i < count; i++) nav.First[i + 1] += nav.First[i];
+	}
+
+	typedef std::pair<int, int> Entry; // Distance, point
+	std::vector<int> distances(count, INT_MAX);
+	std::vector<Entry> open;
+	open.reserve(64);
+	for (size_t i = 0; i < count; i++)
+		if (nav.Points[i]->bEndPoint()) { distances[i] = 0; open.push_back({ 0, (int)i }); }
+
+	const int radius = (int)CollisionRadius(), height = (int)CollisionHeight();
+	const bool player = bIsPlayer();
+	while (!open.empty()) // All distances are 0 at first: a heap already
+	{
+		std::pop_heap(open.begin(), open.end(), std::greater<Entry>());
+		const auto [distance, from] = open.back();
+		open.pop_back();
+		if (distance > distances[from]) continue;
+		if (distance > 0 && nav.Points[from]->bPlayerOnly() && !player) continue;
+		for (int i = nav.First[from]; i < nav.First[from + 1]; i++)
+		{
+			const NavigationLinks::Link& link = nav.Links[i];
+			const LevelReachSpec& spec = reachSpecs[link.Spec];
+			const int total = distance + spec.distance;
+			if (total >= distances[link.To] || spec.collisionRadius < radius || spec.collisionHeight < height || spec.bPruned) continue;
+			distances[link.To] = total;
+			open.push_back({ total, link.To });
+			std::push_heap(open.begin(), open.end(), std::greater<Entry>());
+		}
+	}
+	return distances;
+}
+
 UObject* UPawn::FindBestInventoryPath(bool predictRespawns, float& outBestWeight)
 {
 	if (!MarkReachableNavEndPoints())
@@ -346,7 +413,7 @@ UObject* UPawn::FindBestInventoryPath(bool predictRespawns, float& outBestWeight
 
 	float bestWeight = 0.0f;
 	UInventorySpot* bestSpot = nullptr;
-	Array<UNavigationPoint*> bestPath;
+	const std::vector<int> distances = MeasureFromEndPoints();
 
 	for (UNavigationPoint* navPoint = Level()->NavigationPointList(); navPoint; navPoint = navPoint->nextNavigationPoint())
 	{
@@ -360,24 +427,21 @@ UObject* UPawn::FindBestInventoryPath(bool predictRespawns, float& outBestWeight
 		if (inv->GetStateName() != "PickUp")
 			continue;
 
+		const int travel = distances[invSpot->visitedWeight()];
+		if (travel == INT_MAX || (invSpot->bPlayerOnly() && !bIsPlayer()))
+			continue; // No way there
+
 		float desire = CallEvent(inv, "BotDesireability", { ExpressionValue::ObjectValue(this) }).ToFloat();
 		if (desire > 0.0f)
 		{
-			auto [path, pathDist] = FindPathToEndPoint(invSpot, 1000);
-
 			// To do: how to take path costs into account?
-			//int cost = 0;
-			//for (auto nav : path)
-			//	cost += nav->cost();
-
-			float distance = std::max((float)pathDist, 1.0f);
+			float distance = std::max((float)travel, 1.0f);
 			float weight = desire / distance;
 
 			if (!bestSpot || weight > bestWeight)
 			{
 				bestSpot = invSpot;
 				bestWeight = weight;
-				bestPath = std::move(path);
 			}
 		}
 	}
@@ -385,7 +449,7 @@ UObject* UPawn::FindBestInventoryPath(bool predictRespawns, float& outBestWeight
 	if (bestSpot)
 	{
 		outBestWeight = bestWeight;
-		return PathSpecialHandling(bestPath);
+		return PathSpecialHandling(FindPathToEndPoint(bestSpot, 1000).first);
 	}
 	else
 	{

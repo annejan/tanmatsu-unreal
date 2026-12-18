@@ -68,6 +68,7 @@ public:
 	UObject* FindRandomDest();
 	UObject* FindPathTo(const vec3& aPoint, bool bSinglePath);
 	UObject* FindPathToward(UObject* anActor, bool singlePath);
+	std::vector<int> MeasureFromEndPoints();
 	UObject* FindBestInventoryPath(bool predictRespawns, float& outBestWeight);
 	UNavigationPoint* FindClosestNavPoint(vec3 location);
 	bool MarkReachableNavEndPoints();

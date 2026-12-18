@@ -32,9 +32,19 @@ public:
 	int8_t bPruned = 0;
 };
 
+// The links between the navigation points by their place in NavigationPointList, for UPawn::MeasureFromEndPoints()
+struct NavigationLinks
+{
+	struct Link { int Spec, To; };
+	std::vector<UNavigationPoint*> Points;
+	std::vector<int> First; // Where the links from each point start in Links, and the end
+	std::vector<Link> Links;
+};
+
 class ULevel : public ULevelBase
 {
 public:
+	NavigationLinks NavLinks;
 	ULevel(NameString name, UClass* base, ObjectFlags flags);
 
 	void SetOwner(ULevelInfo* owner);
