@@ -63,7 +63,24 @@ The app repository waits until the game is fully playable (the human, 2026-12-17
 - Version 31, badge: NyLeve fell to 0.3 pictures a second: slow pictures give long steps, and its flies and fish need
   far more work for a long step (PC: 120 times the work at 2.5 s). Steps are now 0.1 s at most: 3.5 pictures a second,
   260 ms of game logic. Still too slow; next to profile.
-- To do: NyLeve's speed, sound, music, long play, the 27 s load, a screen when there is no game data.
+- Version 32: fewer allocations in collision and events (collision buckets as arrays, hit lists sorted in place,
+  event arguments on the stack). PC, NyLeve: 140 times fewer mallocs. Badge, NyLeve: game logic 410 to 170 ms,
+  2.3 to 4.9 pictures a second.
+- Badge, version 32, campaign script (menu, New Game, save and load, `exit -` 9 times): `bad_alloc` going from
+  Ceremony to Dark. Dark's level object is 6.36 MB and was read into one buffer; after a few levels the PSRAM has no
+  block that big. Version 33 reads objects over 256 KB through a 64 KB window, and a `new_handler` drops cached pixels
+  when memory runs out. Version 33, same script: all 9 level changes (Vortex2 to TerraLift), 3 saves, loads, no crash,
+  least PSRAM 2.6 MB, no purge was needed.
+- Versions 33 to 36: point traces, actor cylinder traces and the ray setup in float on the badge (PC checks against the
+  double code over the whole campaign: 0 of 5.4 million culled nodes wrong; 5 of about 600000 cylinder traces differ,
+  each a hit exactly at the end of the trace), and a cache for `dynamic_cast` results (`UObject::TryCast`).
+  Badge, Chizra: game logic about 500 to 400 ms. Version 35 reset the badge at its start: a `thread_local` used by a
+  static constructor, before there are tasks.
+- Frame rates in the version 33 campaign run (pictures a second, game logic / drawing in ms): Vortex2 8-12, NyLeve
+  3.4-11.7 (logic up to 276), Dig 4-8, Dug 9-20, Passage 4-8 (logic 210), Chizra 1.6-3.7 (logic 400-570, flies and
+  fish), Ceremony 6-8, Dark 11, Harobed 7, TerraLift 4.8 (drawing 170).
+- To do: Chizra and NyLeve game logic (traces: the double setup per trace and the AABB sweep), TerraLift's drawing,
+  ExtremeDGen's exit, sound, music, the 27 s load, a screen when there is no game data.
 
 ## Badge results (2026-12-17, DmDeathFan, 400x240, nobody at the badge)
 
@@ -310,4 +327,9 @@ must be measured on the SD card.
 - An engine that steps by the real frame time can spiral: a slow frame gives a long step, and swarms (NyLeve's flies) need more than linear work for it. Cap the step. Source: Engine.cpp `CalcTimeElapsed`. Badge: yes (0.3 to 3.5 pictures a second). Belongs: symptoms/6-slow.md.
 - A container class with `operator=(std::initializer_list)` keeps its capacity on `x = {}`, which does not reach the move assignment: a cache that "frees" that way never gives memory back. Source: Utils/Array.h. Badge: yes. Belongs: storage-memory.md.
 - A badge MCP claim runs out while a long test runs: claim for the whole test with room to spare. Badge: yes. Belongs: shared-badge.md.
+- `thread_local` in code that a static constructor reaches resets the P4 at start: constructors run before FreeRTOS has tasks and TLS. Source: UObject.h `TryCast`. Badge: yes (version 35). Belongs: scaffold/toolchain.md.
+- On the P4, `dynamic_cast` compares type names with `strcmp` (libsupc++ has its own `type_info::operator==` copies, which `--wrap` cannot reach): cache the result per vtable. Source: UObject.h `TryCast`. Badge: yes (12% of game logic). Belongs: symptoms/6-slow.md.
+- `std::stable_sort` takes a heap buffer on each call: a malloc and a lock on the P4. Use an insertion sort for short lists. Source: CollisionHit.h. Badge: yes. Belongs: symptoms/6-slow.md.
+- After a few levels the PSRAM has no big blocks left: read big objects from the file through a window, not into one buffer. Log the largest free block with the free memory. Source: ObjectStream.h. Badge: yes (`bad_alloc` with 4 MB free). Belongs: storage-memory.md.
+- To move double code to float, keep the double code and check each float result against it over a long scripted run first (counters to stderr), then remove the check. Source: TraceRayModel.cpp, TraceTest.cpp. Badge: no. Belongs: diagnostics.md.
 - To compare pictures of two builds, fix the frame time and run the old build twice first: the rest is noise. Source: Engine.cpp `BADGE_FRAME_TIME`. Badge: no. Belongs: diagnostics.md.
