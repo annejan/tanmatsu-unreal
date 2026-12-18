@@ -237,7 +237,7 @@ void Engine::Run()
 #ifdef SURREAL_BADGE
 		if (!packages->LevelMark)
 			packages->MarkLevelObjects();
-		static const size_t maxDeleted = getenv("BADGE_DELETED") ? atoi(getenv("BADGE_DELETED")) : 400;
+		static const size_t maxDeleted = getenv("BADGE_DELETED") ? atoi(getenv("BADGE_DELETED")) : 100; // About 0.2 ms each on the badge
 		if (packages->DeletedActors.size() >= maxDeleted)
 			packages->FreeDeletedActors();
 #endif
