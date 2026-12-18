@@ -30,6 +30,6 @@ namespace BadgeAudio
 	// Out of memory: drop the samples that no voice plays. Bytes given back.
 	size_t Purge();
 
-	// For the heartbeat: voices that play, KB of samples held, times Fill found the lock taken.
-	void Stats(int& voices, int& kilobytes, uint32_t& busy);
+	// For the heartbeat: voices that play, KB of samples held, microseconds in the music player since the last call.
+	void Stats(int& voices, int& kilobytes, uint32_t& musicUs);
 }

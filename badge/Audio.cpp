@@ -11,6 +11,7 @@
 #include "Engine.h"
 #include <algorithm>
 #include <cmath>
+#include <atomic>
 #include <cstring>
 #include <memory>
 #include <mutex>
@@ -20,6 +21,7 @@
 #endif
 #ifdef ESP_PLATFORM
 #include "esp_heap_caps.h"
+#include "esp_timer.h"
 #endif
 
 int BadgeAudio::Rate = 44100;
@@ -64,6 +66,7 @@ static const size_t CacheBudget = 1024 * 1024;
 static uint32_t Clock = 0;
 static std::unique_ptr<BadgeMusic> Music;
 static int32_t MusicVolume = 0; // 0 to 256
+static std::atomic<uint32_t> MusicUs{ 0 }; // Time in libxmp, for the heartbeat
 
 static int32_t Gain(float volume) { return (int32_t)std::lround(std::clamp(volume, 0.0f, 1.0f) * 256.0f); }
 
@@ -178,7 +181,13 @@ void BadgeAudio::Fill(int16_t* samples, int frames)
 			if (Music && MusicVolume > 0)
 			{
 				int16_t music[2 * 256];
+#ifdef ESP_PLATFORM
+				const int64_t start = esp_timer_get_time();
 				Music->Render(music, n);
+				MusicUs += (uint32_t)(esp_timer_get_time() - start);
+#else
+				Music->Render(music, n);
+#endif
 				for (int i = 0; i < 2 * n; i++) mix[i] += music[i] * MusicVolume;
 			}
 		}
@@ -318,7 +327,7 @@ void BadgeAudio::Stats(int& voices, int& kilobytes, uint32_t& busy)
 	voices = 0;
 	for (Voice& v : Voices) voices += v.Active;
 	kilobytes = (int)(CacheBytes / 1024);
-	busy = 0;
+	busy = MusicUs.exchange(0);
 }
 
 // The engine's side: the volume, pan and pitch as the engine's own mixer (AudioPlayerDevice) works them out
