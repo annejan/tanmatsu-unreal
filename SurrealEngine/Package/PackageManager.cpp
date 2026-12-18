@@ -573,10 +573,15 @@ void PackageManager::FreeDeletedActors()
 		list.erase(end, list.end());
 		return found;
 	};
+	// All that is not a Package is a UObject. dynamic_cast compares the names of types on the P4: too slow for each object
+	auto vtable = [](GCObject* gcobj) { return *reinterpret_cast<void**>(gcobj); };
+	void* packageTable = vtable(engine->LevelPackage);
 	for (GCObject* gcobj : GC::GetObjects())
 	{
-		UObject* obj = dynamic_cast<UObject*>(gcobj);
-		UClass* cls = obj ? obj->PropertyData.Class : nullptr;
+		if (vtable(gcobj) == packageTable)
+			continue;
+		UObject* obj = static_cast<UObject*>(gcobj);
+		UClass* cls = obj->PropertyData.Class;
 		if (!cls || !obj->PropertyData.Data)
 			continue;
 		auto found = references.find(cls);
