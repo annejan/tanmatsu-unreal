@@ -792,6 +792,9 @@ void Engine::LoadMap(UnrealURL url, std::map<std::string, std::string> travelInf
 	LevelPackage = packages->LoadMap(url.Map);
 
 	GetLevelInfoObject();
+#ifdef SURREAL_BADGE
+	LogMessage("Map " + url.Map + ", music " + (LevelInfo->Song() ? LevelInfo->Song()->Name.ToString() : std::string("none")));
+#endif
 
 	LevelInfo->ComputerName() = "MyComputer";
 	LevelInfo->HubStackLevel() = 0; // To do: handle level hubs
