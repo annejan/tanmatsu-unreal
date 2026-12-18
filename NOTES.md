@@ -141,6 +141,11 @@ The Steam GOTY edition (436), folder `/sd/ut`. The game picker in `main/main.c` 
   pictures a second, tick 62 to 143 ms.
 - Version 48: deleted actors are freed (`PackageManager::FreeDeletedActors`, at 400 of them), and a timer gives one event
   in a tick. The intro went from 42 MB and growing to 23 MB on the PC.
+  Badge: the intro at 12.6 pictures a second, then a level change to a match, no crash.
+- Version 49: the heartbeat logs averages and the worst frame; the tick times of versions 46 and 47 above are single
+  frames. Badge, DM-Deck16][ with 5 bots: 6.0 to 9.3 pictures a second, tick 63 to 146 ms, drawing 21 to 55 ms. Freeing 401
+  actors took 298 ms: to do, spread it over frames.
+- SurrealEngine's own desktop CI on the branch `surrealengine` starts by hand only (the user's decision, 2026-12-18).
 
 ## Badge results (2026-12-17, DmDeathFan, 400x240, nobody at the badge)
 
