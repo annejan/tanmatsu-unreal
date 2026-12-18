@@ -11,7 +11,7 @@ PORT ?= /dev/ttyACM0
 
 # Application metadata
 APP_SLUG ?= com.annejan.unreal
-APP_TITLE ?= Unreal speed test
+APP_TITLE ?= Unreal
 APP_REVISION ?= 1
 APP_DIR ?= /int/apps/$(APP_SLUG)
 
@@ -25,7 +25,7 @@ VARIANT_SDKCONFIG := ;sdkconfigs/release
 endif
 # PSRAM_CODE_KB=<n>: the engine's code runs from PSRAM (main/psram_code/), in a
 # build folder of its own.
-PSRAM_CODE_KB ?= 0
+PSRAM_CODE_KB ?= 1408
 ifneq ($(PSRAM_CODE_KB), 0)
 VARIANT := $(VARIANT)-psram
 endif

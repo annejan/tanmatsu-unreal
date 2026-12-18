@@ -24,7 +24,9 @@
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
 #include "freertos/task.h"
+#include "bsp/input.h"
 #include "nvs_flash.h"
 #include "tpk_audio.h"
 #include "tpk_crashlog.h"
@@ -96,6 +98,55 @@ void __wrap_exit(int status) {
     }
 }
 
+// A screen with text, for what stops the game before it starts. The font is
+// the public-domain font8x8 (font8x8.c, from tanmatsu-halflife).
+extern const uint8_t font8x8_basic[128][8];
+
+static void draw_text(uint16_t* pic, int w, int x, int y, uint16_t colour, const char* text) {
+    for (; *text != '\0' && x + 8 <= w; text++, x += 8) {
+        const uint8_t* glyph = font8x8_basic[(uint8_t)*text & 0x7f];
+        for (int row = 0; row < 8; row++) {
+            for (int col = 0; col < 8; col++) {
+                if (glyph[row] & (1 << col)) {
+                    pic[(y + row) * w + x + col] = colour;
+                }
+            }
+        }
+    }
+}
+
+// Shows the lines until a key is pressed, then goes back to the launcher.
+static void show_message_and_leave(const char* lines[], int count) {
+    const int w   = 400;
+    const int h   = 240;
+    uint16_t* pic = tpk_display_alloc_buffer(w, h);
+    if (pic != NULL && tpk_display_init(w, h) == ESP_OK) {
+        memset(pic, 0, (size_t)w * h * sizeof(uint16_t));
+        for (int i = 0; i < count && 10 + i * 14 + 8 <= h; i++) {
+            draw_text(pic, w, 10, 10 + i * 14, i == 0 ? 0xfc00 : 0xffff, lines[i]);
+        }
+        tpk_display_present(pic);
+        exit_in(600);
+        QueueHandle_t input = NULL;
+        bsp_input_get_queue(&input);
+        if (input != NULL) {
+            xQueueReset(input);
+            bsp_input_event_t event;
+            while (xQueueReceive(input, &event, portMAX_DELAY) == pdTRUE &&
+                   !((event.type == INPUT_EVENT_TYPE_NAVIGATION && event.args_navigation.state) ||
+                     event.type == INPUT_EVENT_TYPE_KEYBOARD)) {
+            }
+        }
+    }
+    run_magic = 0;
+    bsp_device_restart_to_launcher();
+}
+
+static bool have_file(const char* path) {
+    struct stat st;
+    return stat(path, &st) == 0;
+}
+
 // Leaves even when the engine hangs: above its priority, on the other core.
 static void guard_task(void* arg) {
     vTaskDelay(pdMS_TO_TICKS((LOAD_SECONDS + seconds) * 1000));
@@ -145,7 +196,15 @@ void app_main(void) {
     }
     if (!have_card) {
         printf("AUTORUN done: no SD card\n");
-        bsp_device_restart_to_launcher();
+        static const char* lines[] = {
+            "Unreal: no SD card",
+            "",
+            "Put a card with your own copy of Unreal",
+            "in the badge (see below), then start again.",
+            "",
+            "Press any key to go back.",
+        };
+        show_message_and_leave(lines, sizeof(lines) / sizeof(lines[0]));
         return;
     }
     mkdir(DATA_DIR, 0777);
@@ -159,6 +218,25 @@ void app_main(void) {
     tpk_sdlog_flush();
     if (crashed || unfinished) {
         ue_leave("the last run crashed or hung, see above");
+    }
+    if (!have_file(DATA_DIR "/System/Engine.u") || !have_file(DATA_DIR "/System/Default.ini") ||
+        !have_file(DATA_DIR "/Maps/Unreal.unr")) {
+        ESP_LOGE(TAG, "No game data in " DATA_DIR);
+        tpk_sdlog_flush();
+        tpk_sdlog_stop();
+        static const char* lines[] = {
+            "Unreal: game data not found",
+            "",
+            "Copy these folders of your own Unreal",
+            "(Unreal Gold 226 from Steam or GOG)",
+            "to /unreal on the SD card:",
+            "",
+            "  Maps  Music  Sounds  System  Textures",
+            "",
+            "Press any key to go back.",
+        };
+        show_message_and_leave(lines, sizeof(lines) / sizeof(lines[0]));
+        return;
     }
 
     FILE* f = fopen(DATA_DIR "/run.txt", "r");

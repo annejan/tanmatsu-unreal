@@ -1,0 +1,17 @@
+Public Domain
+
+The author(s) of these files placed them in the public domain, waiving all
+copyright and related or neighbouring rights to the extent permitted by law.
+The works may be used, copied, modified and distributed by anyone, for any
+purpose, commercial or non-commercial, without restriction or attribution.
+
+Where a full waiver of copyright is not possible under applicable law, the
+author(s) grant an unconditional, irrevocable, worldwide, royalty-free licence
+to use the works for any purpose.
+
+The works are provided "as is", without warranty of any kind.
+
+Applies in this project to:
+  - main/font/font8x8.c
+    8x8 monochrome bitmap font by Daniel Hepper <daniel@hepper.net>, based on
+    public-domain VGA fonts by Marcel Sondaar / International Business Machines.

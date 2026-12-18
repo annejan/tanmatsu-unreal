@@ -31,3 +31,24 @@ path = "components/libxmp/CMakeLists.txt"
 precedence = "closest"
 SPDX-FileCopyrightText = "2026 Anne Jan Brouwer"
 SPDX-License-Identifier = "MIT"
+
+# The app repository metadata and the CI workflow; the icons were drawn for this port
+[[annotations]]
+path = ["metadata/metadata.json", "metadata/icon*.png", ".github/**"]
+precedence = "closest"
+SPDX-FileCopyrightText = "2026 Anne Jan Brouwer"
+SPDX-License-Identifier = "CC0-1.0"
+
+# The licence texts that travel with the app in the app repository
+[[annotations]]
+path = "metadata/LICENSE"
+precedence = "override"
+SPDX-FileCopyrightText = ["2021-2026 Magnus Norddahl, Lupert Everett and contributors", "2026 Anne Jan Brouwer"]
+SPDX-License-Identifier = "GPL-3.0-or-later AND Zlib AND MIT AND BSD-2-Clause AND BSD-3-Clause"
+
+# 8x8 monochrome bitmap font, public domain (Hepper / Sondaar / IBM), from tanmatsu-halflife
+[[annotations]]
+path = "main/font8x8.c"
+precedence = "override"
+SPDX-FileCopyrightText = "Daniel Hepper, Marcel Sondaar"
+SPDX-License-Identifier = "LicenseRef-PublicDomain"
