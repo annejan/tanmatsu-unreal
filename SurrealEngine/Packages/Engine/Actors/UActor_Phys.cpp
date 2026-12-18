@@ -231,7 +231,8 @@ void UActor::FireHitWall(const CollisionHit& hit)
 
 bool UActor::TryStepToGround(vec3 stepDownDelta)
 {
-	CollisionHit floorHit = TryMove(stepDownDelta, true);
+	// One trace for the test and the move: it stays where it is when there is no floor
+	CollisionHit floorHit = TryMove(stepDownDelta, false, true, true);
 
 	//check if floo was reached, or if we would be falling now
 	if (floorHit.Fraction == 1.0f || floorHit.Normal.z < 0.7071f)
@@ -240,8 +241,7 @@ bool UActor::TryStepToGround(vec3 stepDownDelta)
 		return false;
 	}
 
-	// We could reach the ground. Step down there.
-	floorHit = TryMove(stepDownDelta);
+	// We could reach the ground, and stepped down there.
 	if (floorHit.Fraction != 1.0f)
 		SetBase(floorHit.Actor, true);
 	return true;
@@ -398,7 +398,7 @@ bool UActor::TraceThisActor(vec3& TraceEnd, vec3 TraceStart, vec3* HitLocation, 
 	return true;
 }
 
-CollisionHit UActor::TryMove(vec3 delta, bool dryRun, bool isOwnBaseBlocking)
+CollisionHit UActor::TryMove(vec3 delta, bool dryRun, bool isOwnBaseBlocking, bool onlyToFloor)
 {
 	// Static and non-movable objects can't move
 	if (bStatic() || !bMovable())
@@ -446,7 +446,7 @@ CollisionHit UActor::TryMove(vec3 delta, bool dryRun, bool isOwnBaseBlocking)
 		}
 	}
 
-	if (dryRun)
+	if (dryRun || (onlyToFloor && (blockingHit.Fraction == 1.0f || blockingHit.Normal.z < 0.7071f)))
 		return blockingHit;
 
 	vec3 actuallyMoved = delta * blockingHit.Fraction;

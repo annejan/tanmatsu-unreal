@@ -194,6 +194,11 @@ void UActor::TickWalking(float elapsed)
 			if (ShouldAbortJumping(pawn, oldPosition, stepDownDelta))
 				return;
 
+#ifdef SURREAL_BADGE
+			if (hit.Fraction == 1.0f) // All of the way, and on the ground: the rest would only step down once more
+				break;
+#endif
+
 			// if hit, step up and try again - maybe there was a ledge to get over
 			if (hit.Fraction < 1.0f)
 			{
