@@ -59,7 +59,10 @@ The app repository waits until the game is fully playable (the human, 2026-12-17
   cache never gave any back (Array.h). Saving loads only what goes into the file. PC: memory stays at 13.2 MB over six
   loads (39 MB before), the whole campaign through the real exits runs (Vortex2 to ExtremeDGen, 34 levels), heap at
   most 28.6 MB (Bluff, which alone is 24.8 MB). AddressSanitizer: saving, loading and a level change clean.
-- ExtremeDGen's exit to ExtremeDark does not fire when the script stands in it (same on the PC). To look at.
+- ExtremeDGen's exit to ExtremeDark did not fire. The map holds two LevelInfos (1 and 5); the engine took the
+  lowest-numbered one, but the actors point at LevelInfo5, whose `Game` was never set, so `Level.Game.SendPlayer` did
+  nothing. Version 37 takes the level's first actor, as UE1 does (SurrealEngine 7982d5c8). PC: the scripted campaign
+  now runs from Vortex2 to Endgame (40 levels), the first 35 exits as before, heap at most 28.6 MB (Bluff).
 - Version 31, badge: NyLeve fell to 0.3 pictures a second: slow pictures give long steps, and its flies and fish need
   far more work for a long step (PC: 120 times the work at 2.5 s). Steps are now 0.1 s at most: 3.5 pictures a second,
   260 ms of game logic. Still too slow; next to profile.
@@ -83,7 +86,7 @@ The app repository waits until the game is fully playable (the human, 2026-12-17
   Vortex2 7-12, NyLeve 4.7-13.7, Dig 6-9, Dug 13, Passage 7.5-13, Chizra 2.6-4.2 (logic 264-367 ms), Ceremony 7-8,
   Dark 8-12, Harobed 10-13, TerraLift 4.8 (drawing 178 ms).
 - To do: Chizra and NyLeve game logic (traces: the double setup per trace and the AABB sweep), TerraLift's drawing,
-  ExtremeDGen's exit, sound, music, the 27 s load, a screen when there is no game data.
+  sound, music, the 27 s load, a screen when there is no game data.
 
 ## Badge results (2026-12-17, DmDeathFan, 400x240, nobody at the badge)
 
@@ -306,6 +309,10 @@ SkyTown read 42 and 70 MB in 240 frames, because the camera jumps; walking
 must be measured on the SD card.
 
 ## Lessons for the skill
+- A UE1 map can hold more than one LevelInfo. The level's own is `Level->Actors[0]`, not the lowest-numbered
+  `LevelInfoN` object; the wrong one has no `Game`, and script calls through `Level.Game` silently do nothing.
+  Source: SurrealEngine Engine.cpp GetLevelInfoObject (7982d5c8). Badge: no (PC). Belongs: symptoms.md (a level exit
+  that does not fire).
 
 - The BSP task that reads the Tanmatsu keyboard ("Tanmatsu coprocessor interrupt task") has priority 0 and reads the state of the keys, not events. A game that fills both cores gets no keys, or loses short presses: raise it with xTaskGetHandle() and vTaskPrioritySet(). Source: components/unreal/port/ue_input.cpp, tanmatsu_coprocessor.c:228. Badge: the dead keys yes, the fix not yet. Belongs: input.md.
 
