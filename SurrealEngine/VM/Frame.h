@@ -95,6 +95,7 @@ public:
 	size_t GetStatementIndex() const { return StatementIndex; }
 	UObject* GetUObject() const { return Object; }
 	LatentRunState GetLatentState() const { return LatentState; }
+	bool HasIterators() const { return !Iterators.empty(); }
 
 private:
 	void InitVariables();

@@ -12,8 +12,13 @@
 #include "Packages/Engine/Subsystems/USurrealAudioDevice.h"
 #include "Utils/Logger.h"
 #include "Engine.h"
+#include "Package/PackageManager.h"
 #include "VM/ScriptCall.h"
 #include "VM/Frame.h"
+
+#ifdef SURREAL_BADGE
+std::map<NameString, std::vector<NameString>> UActor::FreeNames;
+#endif
 
 UActor* UActor::Spawn(UClass* SpawnClass, std::optional<UActor*> SpawnOwner, std::optional<NameString> SpawnTag, std::optional<vec3> SpawnLocation, std::optional<Rotator> SpawnRotation)
 {
@@ -44,8 +49,23 @@ UActor* UActor::Spawn(UClass* SpawnClass, std::optional<UActor*> SpawnOwner, std
 	// To do: package needs to be grabbed from outer, or the "transient package" if it is None, a virtual package for runtime objects
 	// To do: find unique new name in the package
 	static std::map<NameString, int> nextIndex;
+#ifdef SURREAL_BADGE
+	NameString name;
+	std::vector<NameString>& freeNames = FreeNames[SpawnClass->Name];
+	if (!freeNames.empty())
+	{
+		name = freeNames.back();
+		freeNames.pop_back();
+	}
+	else
+		name = SpawnClass->Name.ToString() + std::to_string(nextIndex[SpawnClass->Name]++);
+#else
 	NameString name = SpawnClass->Name.ToString() + std::to_string(nextIndex[SpawnClass->Name]++);
+#endif
 	UActor* actor = UObject::Cast<UActor>(engine->LevelPackage->NewObject(name, UObject::Cast<UClass>(SpawnClass), ObjectFlags::Transient, true));
+#ifdef SURREAL_BADGE
+	actor->Spawned = true;
+#endif
 
 	actor->Outer() = XLevel()->Outer();
 	actor->XLevel() = XLevel();
@@ -163,6 +183,10 @@ bool UActor::Destroy()
 		throw std::runtime_error("Actor index was never set!");
 	level->Actors[Index] = nullptr;
 
+#ifdef SURREAL_BADGE
+	if (Spawned)
+		engine->packages->DeletedActors.push_back(this);
+#endif
 	return true;
 }
 
@@ -209,6 +233,17 @@ void UActor::Tick(float elapsed)
 	if (TimerRate() > 0.0f) // Role() == ROLE_Authority && RemoteRole() == ROLE_AutonomousProxy
 	{
 		TimerCounter() += elapsed;
+#ifdef SURREAL_BADGE
+		// One event in a tick, also when the timer is faster than the pictures. With an event for each time that passed,
+		// the smoke of Unreal Tournament's intro got 8 puffs a frame from each generator: 4000 at once.
+		if (TimerCounter() > TimerRate())
+		{
+			TimerCounter() = std::fmod(TimerCounter(), TimerRate());
+			if (!bTimerLoop())
+				TimerRate() = 0.0f;
+			CallEvent(this, EventName::Timer);
+		}
+#else
 		while (TimerRate() > 0.0f && TimerCounter() > TimerRate())
 		{
 			TimerCounter() -= TimerRate();
@@ -216,6 +251,7 @@ void UActor::Tick(float elapsed)
 				TimerRate() = 0.0f;
 			CallEvent(this, EventName::Timer);
 		}
+#endif
 	}
 }
 

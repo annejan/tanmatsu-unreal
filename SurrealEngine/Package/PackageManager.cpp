@@ -5,6 +5,9 @@
 #include "PackageStream.h"
 #include "IniFile.h"
 #include "PackageWriter.h"
+#include "Engine.h"
+#include <chrono>
+#include "Packages/Engine/Subsystems/USurrealAudioDevice.h"
 #include "Utils/File.h"
 #include "Utils/Logger.h"
 #include "Utils/StrTools.h"
@@ -471,10 +474,20 @@ static void ForObjects(UObject* obj, F& found)
 				found(reinterpret_cast<UObject*&>(texture));
 }
 
+static void DestructProperties(UObject* obj) // The strings and arrays in it. PropertyDataBlock does not do this
+{
+	UClass* cls = obj->PropertyData.Class;
+	if (cls && obj->PropertyData.Data)
+		for (UProperty* prop : cls->Properties)
+			if (prop->DataOffset.DataOffset + prop->ArraySize() <= obj->PropertyData.Size)
+				prop->DestructArray(obj->PropertyData.Ptr(prop));
+}
+
 void PackageManager::FreePackages(const std::set<Package*>& dying)
 {
 	for (Package* package : dying)
 		UnloadPackage(package);
+	DeletedActors.erase(std::remove_if(DeletedActors.begin(), DeletedActors.end(), [&](UActor* actor) { return dying.count(actor->package) != 0; }), DeletedActors.end());
 
 	for (GCObject* gcobj : GC::GetObjects())
 	{
@@ -490,13 +503,7 @@ void PackageManager::FreePackages(const std::set<Package*>& dying)
 		}
 
 		obj->StateFrame.reset(); // Its variables need the function, which may go before the object
-		UClass* cls = obj->PropertyData.Class;
-		if (cls && obj->PropertyData.Data)
-		{
-			for (UProperty* prop : cls->Properties)
-				if (prop->DataOffset.DataOffset + prop->ArraySize() <= obj->PropertyData.Size)
-					prop->DestructArray(obj->PropertyData.Ptr(prop)); // The strings and arrays in it. PropertyDataBlock does not do this
-		}
+		DestructProperties(obj);
 	}
 
 	for (auto it = packages.begin(); it != packages.end();)
@@ -510,6 +517,111 @@ void PackageManager::FreePackages(const std::set<Package*>& dying)
 		UObject* obj = dynamic_cast<UObject*>(gcobj);
 		return obj && dying.count(obj->package) != 0;
 	}, const_cast<std::set<Package*>*>(&dying));
+}
+
+// Each shot, effect and sound of a match is an actor. Like the original engine, this frees the deleted ones now and
+// then, and sets what still points to them to None. Without it a match with five bots grew by 10 MB a minute.
+void PackageManager::FreeDeletedActors()
+{
+	if (!Frame::Callstack.empty())
+		return;
+
+	const auto start = std::chrono::steady_clock::now();
+	std::vector<UObject*> dead;
+	for (UActor* actor : DeletedActors)
+	{
+		// Scripts may still have called functions on it after Destroy()
+		actor->RemoveFromBspNode();
+		actor->XLevel()->Collision.RemoveFromCollision(actor);
+		engine->audiodev->ActorDestroyed(actor);
+		if (actor == engine->CameraActor)
+			engine->CameraActor = nullptr;
+		if (actor == engine->PathActor)
+			engine->PathActor = nullptr;
+		if (actor != engine->viewport->Actor() && !UObject::TryCast<UNavigationPoint>(actor))
+			dead.push_back(actor);
+	}
+	std::sort(dead.begin(), dead.end());
+	auto isDead = [&](const UObject* obj) { return obj >= dead.front() && obj <= dead.back() && std::binary_search(dead.begin(), dead.end(), obj); };
+	if (dead.empty())
+		return;
+
+	// The properties that can point to an actor, for each class
+	std::map<UClass*, std::vector<UProperty*>> references;
+	std::function<bool(UProperty*)> canRefer = [&](UProperty* prop)
+	{
+		if (auto objprop = UObject::TryCast<UObjectProperty>(prop))
+		{
+			if (!objprop->ObjectClass || objprop->ObjectClass->Name == "Object")
+				return true;
+			for (UStruct* cls = objprop->ObjectClass; cls; cls = cls->BaseStruct)
+				if (cls->Name == "Actor")
+					return true;
+			return false;
+		}
+		if (auto structprop = UObject::TryCast<UStructProperty>(prop))
+			return structprop->Struct && std::any_of(structprop->Struct->Properties.begin(), structprop->Struct->Properties.end(), canRefer);
+		if (auto arrayprop = UObject::TryCast<UArrayProperty>(prop))
+			return arrayprop->Inner && canRefer(arrayprop->Inner);
+		return false;
+	};
+
+	auto clear = [&](UObject*& ref) { if (isDead(ref)) ref = nullptr; };
+	auto clearList = [&](Array<UActor*>& list) {
+		auto end = std::remove_if(list.begin(), list.end(), isDead);
+		const bool found = end != list.end();
+		list.erase(end, list.end());
+		return found;
+	};
+	for (GCObject* gcobj : GC::GetObjects())
+	{
+		UObject* obj = dynamic_cast<UObject*>(gcobj);
+		UClass* cls = obj ? obj->PropertyData.Class : nullptr;
+		if (!cls || !obj->PropertyData.Data)
+			continue;
+		auto found = references.find(cls);
+		if (found == references.end())
+		{
+			found = references.insert({ cls, {} }).first;
+			for (UProperty* prop : cls->Properties)
+				if (canRefer(prop))
+					found->second.push_back(prop);
+		}
+		for (UProperty* prop : found->second)
+			if (prop->DataOffset.DataOffset + prop->ArraySize() <= obj->PropertyData.Size)
+				ForObjects(prop, obj->PropertyData.Ptr(prop), clear);
+	}
+
+	for (ULevel* level : { engine->Level, engine->EntryLevel })
+	{
+		if (!level)
+			continue;
+		for (UActor* actor : level->Actors)
+		{
+			if (!actor)
+				continue;
+			clearList(actor->ChildActors);
+			clearList(actor->BasedActors);
+			if (clearList(actor->TouchingLights.List))
+				actor->TouchingLights.NeedsUpdate = true;
+			if (actor->StateFrame && actor->StateFrame->HasIterators())
+				return; // Its list may hold them. Try again in the next frame
+		}
+	}
+
+	for (UObject* obj : dead)
+	{
+		obj->StateFrame.reset();
+		UActor::FreeNames[obj->Class->Name].push_back(obj->Name);
+		DestructProperties(obj);
+	}
+	GC::Free([](GCObject* gcobj, void* data)
+	{
+		auto& dead = *static_cast<const std::vector<UObject*>*>(data);
+		return std::binary_search(dead.begin(), dead.end(), static_cast<UObject*>(gcobj)); // Only the address counts: a Package is never in the list
+	}, &dead);
+	LogMessage("Freed " + std::to_string(dead.size()) + " deleted actors in " + std::to_string(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start).count()) + " us");
+	DeletedActors.clear();
 }
 
 std::set<Package*> PackageManager::UnusedPackages(Package* level, Package* entry)

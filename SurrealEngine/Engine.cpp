@@ -234,6 +234,12 @@ void Engine::Run()
 		// Do NOT pause this Tick event otherwise some messages will stay on screen forever.
 		CallEvent(console, EventName::Tick, { ExpressionValue::FloatValue(levelElapsed) });
 
+#ifdef SURREAL_BADGE
+		static const size_t maxDeleted = getenv("BADGE_DELETED") ? atoi(getenv("BADGE_DELETED")) : 400;
+		if (packages->DeletedActors.size() >= maxDeleted)
+			packages->FreeDeletedActors();
+#endif
+
 		if (EntryLevel && EntryLevel != Level)
 			EntryLevel->Tick(entryLevelElapsed, m_GamePaused);
 		Level->Tick(levelElapsed, m_GamePaused);

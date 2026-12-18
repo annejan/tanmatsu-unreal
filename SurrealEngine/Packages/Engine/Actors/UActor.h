@@ -619,6 +619,11 @@ public:
 
 	int LastDrawFrame = -1;
 
+#ifdef SURREAL_BADGE
+	bool Spawned = false; // Not from a package: it can be freed after Destroy()
+	static std::map<NameString, std::vector<NameString>> FreeNames; // Of freed actors, by class. A name is never freed
+#endif
+
 	float SleepTimeLeft = 0.0f;
 	vec3 gravityVector;
 
