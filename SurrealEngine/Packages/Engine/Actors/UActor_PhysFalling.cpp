@@ -110,7 +110,18 @@ void UActor::TickFalling(float elapsed)
 					vec3 alignedDelta = (moveDelta - hit.Normal * dot(moveDelta, hit.Normal)) * (1.0f - hit.Fraction);
 					if (dot(moveDelta, alignedDelta) >= 0.0f) // Don't end up going backwards
 					{
+						const vec3 firstNormal = hit.Normal;
 						hit = TryMove(alignedDelta);
+						if (hit.Fraction < 1.0f && hit.Normal.z <= 0.7071f)
+						{
+							// A second wall: follow the corner of the two, or the actor hangs in it and never falls
+							vec3 corner = cross(firstNormal, hit.Normal);
+							if (dot(corner, corner) > 0.0001f)
+							{
+								corner = normalize(corner);
+								hit = TryMove(corner * dot(alignedDelta * (1.0f - hit.Fraction), corner));
+							}
+						}
 						if (hit.Fraction < 1.0f && hit.Normal.z > 0.7071f)
 						{
 							PhysLanded(hit.Actor, hit.Normal);

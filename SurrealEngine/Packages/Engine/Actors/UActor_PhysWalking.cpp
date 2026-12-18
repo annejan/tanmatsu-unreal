@@ -222,31 +222,31 @@ void UActor::TickWalking(float elapsed)
 
 			if (hit.Fraction < 1.0f)
 			{
-				if (player && hit.Actor != Level())
+				UDecoration* pushed = player && hit.Actor != Level() ? UObject::TryCast<UDecoration>(hit.Actor) : nullptr;
+				if (pushed && pushed->bPushable() && dot(hit.Normal, moveDelta) < -0.9f)
 				{
-					if (UObject::IsType<UDecoration>(hit.Actor) && UObject::Cast<UDecoration>(hit.Actor)->bPushable() && dot(hit.Normal, moveDelta) < -0.9f)
-					{
-						// We hit a pushable decoration that is facing our movement direction
+					// We hit a pushable decoration that is facing our movement direction
 
-						//why does hitting a pushable decoration set the teleport flag?
-						bJustTeleported() = true;
-						if (Mass() > 0.0f)
-							vel = Velocity() = Velocity() * Mass() / (Mass() + hit.Actor->Mass());
-						else
-							vel = vec3(0.0f);
-						FireHitWall(hit);
-						timeLeft = 0.0f;
-					}
-					else if (hit.Actor->bCollideActors() && hit.Actor->CollisionHeight() > 0.0f && hit.Actor->CollisionRadius() > 0.0f)
-					{
-						// TODO: We hit a non-movable actor
-
-					}
+					//why does hitting a pushable decoration set the teleport flag?
+					bJustTeleported() = true;
+					if (Mass() > 0.0f)
+						vel = Velocity() = Velocity() * Mass() / (Mass() + hit.Actor->Mass());
+					else
+						vel = vec3(0.0f);
+					FireHitWall(hit);
+					timeLeft = 0.0f;
 				}
-				else if (hit.Normal.z < 0.2f && hit.Normal.z > -0.2f)
+				else if (hit.Normal.z < 0.7071f && hit.Normal.z > -0.99f)
 				{
+					// Slide level along a wall that leans: along its own normal the move would go into the floor
+					// or up the wall, and the pawn would stand still
+					hit.Normal = normalize(vec3(hit.Normal.x, hit.Normal.y, 0.0f));
+
 					// We hit a wall
 					FireHitWall(hit);
+
+					if (ShouldAbortMovementTick(PHYS_Walking)) // It jumps: keep the speed that the jump gave
+						return;
 
 					vec3 alignedDelta = (moveDelta - hit.Normal * dot(moveDelta, hit.Normal)) * (1.0f - hit.Fraction);
 					if (dot(moveDelta, alignedDelta) >= 0.0f) // Don't end up going backwards

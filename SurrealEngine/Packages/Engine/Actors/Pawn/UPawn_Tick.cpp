@@ -10,7 +10,7 @@
 
 void UPawn::Tick(float elapsed)
 {
-	MoveTimer() -= std::max(MoveTimer() - elapsed, 0.0f);
+	MoveTimer() -= elapsed; // Below zero a move gives up, so that a blocked pawn looks for another way
 
 	if (StateFrame)
 	{
@@ -278,6 +278,7 @@ void UPawn::MoveTo(const vec3& newDestination, float speed)
 	SetMoveDuration(newDestination - Location());
 	if (StateFrame)
 		StateFrame->SetLatentState(LatentRunState::MoveTo);
+	TickMoveTo(newDestination); // Turn to the new goal now: one more step the old way can hit the wall again, which ends this move
 }
 
 void UPawn::MoveToward(UActor* newTarget, float speed)
@@ -296,6 +297,7 @@ void UPawn::MoveToward(UActor* newTarget, float speed)
 		SetMoveDuration(newTarget->Location() - Location());
 	if (StateFrame)
 		StateFrame->SetLatentState(LatentRunState::MoveToward);
+	TickMoveTo(newTarget->Location()); // As in MoveTo
 }
 
 void UPawn::StrafeFacing(const vec3& newDestination, UActor* newTarget)
@@ -309,6 +311,7 @@ void UPawn::StrafeFacing(const vec3& newDestination, UActor* newTarget)
 	SetMoveDuration(newDestination - Location());
 	if (StateFrame)
 		StateFrame->SetLatentState(LatentRunState::StrafeFacing);
+	TickMoveTo(newDestination); // As in MoveTo
 }
 
 void UPawn::StrafeTo(const vec3& newDestination, const vec3& newFocus)
@@ -321,6 +324,7 @@ void UPawn::StrafeTo(const vec3& newDestination, const vec3& newFocus)
 	SetMoveDuration(newDestination - Location());
 	if (StateFrame)
 		StateFrame->SetLatentState(LatentRunState::StrafeTo);
+	TickMoveTo(newDestination); // As in MoveTo
 }
 
 void UPawn::TurnTo(const vec3& newFocus)

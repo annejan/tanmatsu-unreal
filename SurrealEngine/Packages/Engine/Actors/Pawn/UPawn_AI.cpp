@@ -4,6 +4,7 @@
 #include "UPlayerPawn.h"
 #include "Packages/Core/UClass.h"
 #include "Packages/Engine/Actors/Info/ULevelInfo.h"
+#include "Packages/Engine/Actors/Info/UZoneInfo.h"
 #include "Packages/Engine/Actors/Info/UGameInfo.h"
 #include "Packages/Engine/Actors/Info/UPlayerReplicationInfo.h"
 #include "Packages/Engine/Resources/Level/ULevel.h"
@@ -195,51 +196,62 @@ float UPawn::AICanSmell(UActor* other, std::optional<float> smell)
 
 bool UPawn::PickWallAdjust()
 {
-	auto kneeHeight = CollisionHeight() * 0.45f;
+	// The way that the pawn wants to go
+	vec2 wanted = Acceleration().xy();
+	if (dot(wanted, wanted) < 0.0001f)
+		wanted = Focus().xy() - Location().xy();
+	if (dot(wanted, wanted) < 0.0001f)
+		return false;
+	const vec3 forwards(normalize(wanted), 0.0f);
+	const vec3 ahead = forwards * (CollisionRadius() * 2.0f);
+	const bool walking = Physics() == PHYS_Walking;
 
-	auto forwards = normalize(Acceleration().xy());
+	CollisionHitList hits;
+	auto isFree = [&](const vec3& from, const vec3& delta) { return TraceMove(from, delta, true, hits).Fraction == 1.0f; };
+	auto hasFloor = [&](const vec3& from, float depth) { return !walking || !isFree(from, vec3(0.0f, 0.0f, -depth)); };
 
-	auto afterJumpCollisionHit = TryMove(vec3(forwards, kneeHeight), true);
-
-	if (afterJumpCollisionHit.Fraction == 1)
+	// Over it, when there is a floor behind it
+	if (walking && bCanJump() && JumpZ() > 0.0f)
 	{
-		// Obstacle can be jumped over. Attempt jumping.
-		bFromWall() = false;
-		Velocity().z = JumpZ();
-		SetPhysics(PHYS_Falling);
-		Destination() = Location() + vec3(forwards, kneeHeight);
-
-		return true;
+		UZoneInfo* zone = Region().Zone;
+		const float gravity = std::max(std::abs(zone ? zone->ZoneGravity().z : -950.0f), 1.0f);
+		const float height = std::min(0.8f * JumpZ() * JumpZ() / (2.0f * gravity), CollisionHeight() * 2.0f);
+		const vec3 up(0.0f, 0.0f, height);
+		if (height > MaxStepHeight() && isFree(Location(), up) && isFree(Location() + up, ahead) && hasFloor(Location() + up + ahead, height + MaxStepHeight() * 2.0f))
+		{
+			bFromWall() = false;
+			Velocity() = forwards * GroundSpeed() + vec3(0.0f, 0.0f, JumpZ());
+			SetPhysics(PHYS_Falling);
+			SetBase(nullptr, true);
+			return true;
+		}
 	}
 
-	// Obstacle cannot be jumped over. Try another direction
-	auto direction = Focus() - Location();
-	auto rightSideVec = normalize(cross(direction, vec3(0, 0, 1)));
-	auto rightSideTest = TryMove(rightSideVec, true);
-	if (rightSideTest.Fraction == 1)
+	// Around it: the nearest place at a side from where the way is free. Else any side, to try again from there
+	vec3 base = Location();
+	const vec3 step(0.0f, 0.0f, walking ? MaxStepHeight() : 0.0f);
+	if (walking && isFree(base, step))
+		base += step;
+	const vec3 right = vec3(forwards.y, -forwards.x, 0.0f) * (std::rand() % 2 ? 1.0f : -1.0f);
+	vec3 side;
+	bool found = false, open = false;
+	for (int i = 0; i < 4 && !open; i++)
 	{
-		// We can move to right instead
-		bFromWall() = true;
-		Destination() = Location() + rightSideVec;
-		// Focus() = Location() + rightSideVec;
-
-		return true;
+		const vec3 delta = right * ((i % 2 ? -1.0f : 1.0f) * (i < 2 ? 3.0f : 7.0f) * CollisionRadius());
+		if (!isFree(base, delta) || !hasFloor(base + delta, MaxStepHeight() * 3.0f))
+			continue;
+		open = isFree(base + delta, ahead);
+		if (open || !found)
+			side = delta;
+		found = true;
 	}
+	if (!found)
+		return false; // Cannot go anywhere from here
 
-	auto leftSideVec = -rightSideVec;
-	auto leftSideTest = TryMove(leftSideVec, true);
-	if (leftSideTest.Fraction >= 1)
-	{
-		// We can move to left instead
-		bFromWall() = true;
-		Destination() = Location() + leftSideVec;
-		// Focus() = Location() + leftSideVec;
-
-		return true;
-	}
-
-	// Cannot go anywhere from here
-	return false;
+	bFromWall() = true;
+	Destination() = Location() + side;
+	Acceleration() = normalize(side) * AccelRate(); // Not into the wall again before the script starts the move
+	return true;
 }
 
 vec3 UPawn::EAdjustJump()

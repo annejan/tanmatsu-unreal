@@ -13,6 +13,7 @@
 #include "Script.h"
 #include "SoftRenderDevice.h"
 #include "Utils/CommandLine.h"
+#include "VM/Frame.h"
 #include "Packages/Engine/Resources/Level/ULevel.h"
 #include "Packages/Engine/Actors/NavigationPoint/UNavigationPoint.h"
 #include "Packages/Engine/Actors/Info/ULevelInfo.h"
@@ -75,8 +76,54 @@ void BadgeCamera()
 	engine->CameraRotation = Rotator(0, (FrameNo % 4) * 16384, 0);
 }
 
+// How the bots move (BADGE_BOTS): the distance, the falls, and the seconds that they want to move but stay in place
+static void BotReport()
+{
+	struct Bot { vec3 last, mark; int frames = 0, falls = 0, stuck = 0, moving = 0; double way = 0.0; bool falling = false; };
+	static std::map<std::string, Bot> bots;
+	static const double dt = getenv("BADGE_FRAME_TIME") ? atof(getenv("BADGE_FRAME_TIME")) : 0.02;
+	const int second = std::max(1, (int)(1.0 / dt));
+	for (UActor* a : engine->Level->Actors)
+	{
+		UPawn* p = UObject::TryCast<UPawn>(a);
+		if (!p || UObject::TryCast<UPlayerPawn>(a) || p->Health() <= 0) continue;
+		Bot& b = bots[p->Name.ToString()];
+		if (b.frames++ == 0) b.last = b.mark = p->Location();
+		const double step = length(p->Location() - b.last);
+		if (step < 400.0) b.way += step; // Not a teleporter or a new start
+		b.last = p->Location();
+		const bool falling = p->Physics() == PHYS_Falling;
+		if (falling && !b.falling) b.falls++;
+		b.falling = falling;
+		if (dot(p->Acceleration(), p->Acceleration()) > 1.0f) b.moving++;
+		if (b.frames % second == 0)
+		{
+			if (b.moving > second * 3 / 4 && length(p->Location() - b.mark) < 40.0f)
+			{
+				b.stuck++;
+				UActor* to = p->MoveTarget();
+				const vec3 goal = p->Destination() - p->Location();
+				fprintf(stderr, "STUCK %s frame %d at %.0f %.0f %.0f state %s physics %d latent %d to %s by %.0f %.0f %.0f timer %.1f\n", p->Name.ToString().c_str(), FrameNo,
+					p->Location().x, p->Location().y, p->Location().z, p->GetStateName().ToString().c_str(), (int)p->Physics(), p->StateFrame ? (int)p->StateFrame->GetLatentState() : -1,
+					to ? to->Name.ToString().c_str() : "-", goal.x, goal.y, goal.z, p->MoveTimer());
+				const vec3 way = p->Location() + normalize(p->Acceleration()) * 20.0f;
+				for (auto& hit : engine->Level->Collision.Trace(p->Location(), way, p->CollisionHeight(), p->CollisionRadius(), true, true, false))
+					fprintf(stderr, "  HIT %s at %.3f normal %.2f %.2f %.2f blocks %d %d, speed %.0f radius %.0f height %.0f\n", hit.Actor ? hit.Actor->Name.ToString().c_str() : "-", hit.Fraction,
+						hit.Normal.x, hit.Normal.y, hit.Normal.z, hit.Actor ? (int)hit.Actor->bBlockActors() : -1, hit.Actor ? (int)hit.Actor->bBlockPlayers() : -1, length(p->Velocity()), p->CollisionRadius(), p->CollisionHeight());
+			}
+			b.mark = p->Location();
+			b.moving = 0;
+		}
+	}
+	if (FrameNo + 1 < Frames) return;
+	for (auto& it : bots)
+		fprintf(stderr, "BOT %s seconds %.0f speed %.0f falls %d stuck %d\n", it.first.c_str(), it.second.frames * dt, it.second.way / (it.second.frames * dt), it.second.falls, it.second.stuck);
+}
+
 bool BadgeFrame(long long tick, long long draw)
 {
+	static const bool report = getenv("BADGE_BOTS") != nullptr;
+	if (report && engine->Level) BotReport();
 	static long long t, d;
 	t += tick; d += draw;
 	auto* dev = static_cast<SoftRenderDevice*>(engine->window->GetRenderDevice());

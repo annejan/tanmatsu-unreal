@@ -20,6 +20,7 @@ class U227SkeletalMeshInstance;
 class U227Projector;
 class U227AnimationNotify;
 class CollisionHit;
+class CollisionHitList;
 class BspNode;
 
 struct PointRegion
@@ -454,6 +455,8 @@ public:
 	// Unreal 227 - Perform a single line check with this actor
 	bool TraceThisActor(vec3& TraceEnd, vec3 TraceStart, vec3* HitLocation, vec3* HitNormal, std::optional<vec3> Extent);
 
+	// The first thing that would stop a move from a place; hits gets all that the trace found
+	CollisionHit TraceMove(const vec3& from, const vec3& delta, bool isOwnBaseBlocking, CollisionHitList& hits);
 	CollisionHit TryMove(vec3 delta, bool dryRun = false, bool isOwnBaseBlocking = true, bool onlyToFloor = false);
 	CollisionHit TryMoveSmooth(const vec3& delta);
 	bool Move(const vec3& delta);
