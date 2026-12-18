@@ -62,7 +62,9 @@ public:
 	Package* LoadMap(const std::string& path);
 	void UnloadPackage(Package* package);
 	void FreePackages(const std::set<Package*>& dying); // With all their objects. Clears what scripts still have of them
+#ifdef SURREAL_BADGE
 	void FreeDeletedActors(); // Between two frames only
+#endif
 	Array<UActor*> DeletedActors;
 	std::set<Package*> UnusedPackages(Package* level, Package* entry); // Packages of content that only that level used
 

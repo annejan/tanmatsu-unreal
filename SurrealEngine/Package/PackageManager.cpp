@@ -519,6 +519,7 @@ void PackageManager::FreePackages(const std::set<Package*>& dying)
 	}, const_cast<std::set<Package*>*>(&dying));
 }
 
+#ifdef SURREAL_BADGE
 // Each shot, effect and sound of a match is an actor. Like the original engine, this frees the deleted ones now and
 // then, and sets what still points to them to None. Without it a match with five bots grew by 10 MB a minute.
 void PackageManager::FreeDeletedActors()
@@ -628,6 +629,7 @@ void PackageManager::FreeDeletedActors()
 	LogMessage("Freed " + std::to_string(dead.size()) + " deleted actors in " + std::to_string(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start).count()) + " us");
 	DeletedActors.clear();
 }
+#endif
 
 std::set<Package*> PackageManager::UnusedPackages(Package* level, Package* entry)
 {

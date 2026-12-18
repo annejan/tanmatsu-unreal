@@ -40,6 +40,11 @@ void UWaterTexture::UpdateFrame()
 		for (int y = 0; y < height; y++)
 		{
 			const WaterPixel* waterline = &WaterDepth[CurrentWaterDepth][y * width];
+			uint8_t* destline = pixels + y * width;
+			for (int x = 0; x < width; x++)
+			{
+				// float u = 0.2f * waterline[x].XGradient;
+				// float v = 0.2f * waterline[x].YGradient;
 				vec3 normal = normalize(vec3(-waterline[x].XGradient, 0.2f, -waterline[x].YGradient));
 				destline[x] = (uint8_t)clamp(std::abs(normal.y) * 255.0f + 128.0f, 0.0f, 255.0f);
 			}
