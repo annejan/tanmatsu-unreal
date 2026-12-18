@@ -22,6 +22,11 @@
 #ifdef ESP_PLATFORM
 #include "esp_heap_caps.h"
 #include "esp_timer.h"
+#include "esp_attr.h"
+// The mixer runs from internal RAM: from PSRAM or flash, core 1's drawing evicts it from the cache
+#define AUDIO_HOT IRAM_ATTR
+#else
+#define AUDIO_HOT
 #endif
 
 int BadgeAudio::Rate = 44100;
@@ -129,14 +134,14 @@ static std::shared_ptr<SoundData> ReadSound(USound* sound)
 	return d;
 }
 
-static inline int32_t Sample(const SoundData& d, uint32_t frame)
+static inline __attribute__((always_inline)) int32_t Sample(const SoundData& d, uint32_t frame)
 {
 	const uint8_t* p = d.Pcm + frame * d.Stride;
 	return d.Sixteen ? (int32_t)(int16_t)(p[0] | (p[1] << 8)) : ((int32_t)p[0] - 128) << 8;
 }
 
 // Adds the voice to out; false when the sound has ended
-static bool MixVoice(Voice& v, int32_t* out, int frames)
+AUDIO_HOT static bool MixVoice(Voice& v, int32_t* out, int frames)
 {
 	const SoundData& d = *v.Data;
 	uint64_t pos = v.Pos;
@@ -163,7 +168,7 @@ static bool MixVoice(Voice& v, int32_t* out, int frames)
 	return true;
 }
 
-void BadgeAudio::Fill(int16_t* samples, int frames)
+AUDIO_HOT void BadgeAudio::Fill(int16_t* samples, int frames)
 {
 	int32_t mix[2 * 256];
 	while (frames > 0)
