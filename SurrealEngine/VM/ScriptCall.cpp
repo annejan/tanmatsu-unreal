@@ -83,6 +83,33 @@ ExpressionValue CallEvent(UObject* Context, EventName eventname, Array<Expressio
 		return ExpressionValue::NothingValue();
 }
 
+#ifdef SURREAL_BADGE
+ExpressionValue CallEvent(UObject* Context, EventName eventname, std::initializer_list<ExpressionValue> args)
+{
+	if (!Context->IsEventEnabled(eventname))
+		return ExpressionValue::NothingValue();
+
+	if (auto actor = UObject::TryCast<UActor>(Context))
+	{
+		if (!actor->Level()->bBegunPlay() || (actor->bDeleteMe() && eventname != EventName::Destroyed))
+			return ExpressionValue::NothingValue();
+	}
+
+	UFunction* func = FindEventFunction(Context, ToNameString(eventname));
+	if (!func)
+		return ExpressionValue::NothingValue();
+
+	// Copies, as the Array made them: out parameters are written to them
+	ExpressionValue copies[8];
+	size_t count = std::min(args.size(), (size_t)8);
+	if (args.size() > 8)
+		Exception::Throw("CallEvent: more than 8 arguments");
+	for (size_t i = 0; i < count; i++)
+		copies[i] = args.begin()[i];
+	return Frame::Call(func, Context, { copies, count });
+}
+#endif
+
 ExpressionValue CallEvent(UObject* Context, const NameString& name, Array<ExpressionValue> args)
 {
 	if (!Context->IsEventEnabled(name))

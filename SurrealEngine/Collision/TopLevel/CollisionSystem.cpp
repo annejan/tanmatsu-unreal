@@ -163,9 +163,15 @@ void CollisionSystem::RemoveFromCollision(UActor* actor)
 					auto it = CollisionActors.find(GetBucketId(x, y, z));
 					if (it != CollisionActors.end())
 					{
+#ifdef SURREAL_BADGE
+						auto found = std::find(it->second.begin(), it->second.end(), actor);
+						if (found != it->second.end())
+							it->second.erase(found);
+#else
 						it->second.remove(actor);
 						if (it->second.empty())
 							CollisionActors.erase(it);
+#endif
 					}
 				}
 			}

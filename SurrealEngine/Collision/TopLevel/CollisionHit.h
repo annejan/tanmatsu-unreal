@@ -97,6 +97,25 @@ public:
 		}
 	}
 
+	// std::stable_sort takes a buffer from the heap each time: on the P4 a malloc and a lock,
+	// for each trace. The lists are short, so an insertion sort (also stable) does it in place.
+	template<typename Less>
+	void stable_sort(Less less)
+	{
+#ifdef SURREAL_BADGE
+		for (size_t i = 1; i < count; i++)
+		{
+			CollisionHit hit = items[i];
+			size_t j = i;
+			for (; j > 0 && less(hit, items[j - 1]); j--)
+				items[j] = items[j - 1];
+			items[j] = hit;
+		}
+#else
+		std::stable_sort(begin(), end(), less);
+#endif
+	}
+
 	void push_back(const CollisionHitList& list)
 	{
 		for (size_t i = 0, count = list.count; i < count; i++)

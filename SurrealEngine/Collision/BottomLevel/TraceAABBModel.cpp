@@ -9,7 +9,7 @@ CollisionHitList TraceAABBModel::Trace(UActor* owner, UModel* model, const dvec3
 	Model = model;
 	CollisionHitList hits;
 	Trace(origin, tmin, dirNormalized, tmax, extents, visibilityOnly, &Model->Nodes.front(), hits);
-	std::stable_sort(hits.begin(), hits.end(), [](const auto& a, const auto& b) { return a.Fraction < b.Fraction; });
+	hits.stable_sort([](const auto& a, const auto& b) { return a.Fraction < b.Fraction; });
 	return hits;
 }
 

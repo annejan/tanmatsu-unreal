@@ -77,7 +77,21 @@ CollisionHitList TraceTester::Trace(const vec3& from, const vec3& to, float heig
 
 	// Sort by closest hit and only include the first hit for each actor
 
-	std::stable_sort(hits.begin(), hits.end(), [](const auto& a, const auto& b) { return a.Fraction < b.Fraction; });
+	hits.stable_sort([](const auto& a, const auto& b) { return a.Fraction < b.Fraction; });
+#ifdef SURREAL_BADGE
+	CollisionHitList uniqueHits;
+	for (auto& hit : hits)
+	{
+		if (hit.Actor)
+		{
+			// The first hit of each actor; a std::set was a malloc for each (a lock on the P4)
+			bool seen = false;
+			for (auto& unique : uniqueHits)
+				seen = seen || unique.Actor == hit.Actor;
+			if (!seen)
+				uniqueHits.push_back(hit);
+		}
+#else
 	std::set<UActor*> seenActors;
 	CollisionHitList uniqueHits;
 	for (auto& hit : hits)
@@ -90,6 +104,7 @@ CollisionHitList TraceTester::Trace(const vec3& from, const vec3& to, float heig
 				uniqueHits.push_back(hit);
 			}
 		}
+#endif
 		else
 		{
 			uniqueHits.push_back(hit);

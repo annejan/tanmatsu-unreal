@@ -62,7 +62,7 @@ CollisionHitList OverlapTester::TestOverlap(const vec3& location, float height, 
 
 	// Only include each actor once
 
-	std::stable_sort(hits.begin(), hits.end(), [](const auto& a, const auto& b) { return a.Actor < b.Actor; });
+	hits.stable_sort([](const auto& a, const auto& b) { return a.Actor < b.Actor; });
 
 	UActor* prevActor = nullptr;
 	CollisionHitList uniqueHits;

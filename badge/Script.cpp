@@ -7,6 +7,7 @@
 #include "Packages/Core/UClass.h"
 #include "Packages/Engine/Actors/Brush/UMover.h"
 #include "Packages/Engine/Actors/Info/ULevelInfo.h"
+#include "Packages/Engine/Actors/Info/UGameInfo.h"
 #include "Packages/Engine/Actors/Inventory/UWeapon.h"
 #include "Packages/Engine/Actors/NavigationPoint/UTeleporter.h"
 #include "Packages/Engine/Actors/Pawn/UPlayerPawn.h"
@@ -95,7 +96,8 @@ static void Exit()
 		const size_t end = url.find_first_of("#/");
 		if (end == std::string::npos || end == 0 || visited.count(plain(url.substr(0, end)))) continue;
 		bool moved = player->SetLocation(t->Location());
-		Print("EXIT %s (%s) to %s moved %d", t->Name.ToString().c_str(), t->Class->Name.ToString().c_str(), url.c_str(), (int)moved);
+		Print("EXIT %s (%s) to %s moved %d touch %d game %s", t->Name.ToString().c_str(), t->Class->Name.ToString().c_str(), url.c_str(), (int)moved,
+			(int)t->IsEventEnabled(NameString("Touch")), engine->GameInfo ? engine->GameInfo->Class->Name.ToString().c_str() : "-");
 		t->bEnabled() = true;
 		CallEvent(t, "Touch", { ExpressionValue::ObjectValue(player) });
 		return;

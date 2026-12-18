@@ -39,6 +39,11 @@ enum class EventName
 
 ExpressionValue CallEvent(UObject* Context, EventName name, Array<ExpressionValue> args = {});
 ExpressionValue CallEvent(UObject* Context, const NameString& name, Array<ExpressionValue> args = {});
+#ifdef SURREAL_BADGE
+// Events with arguments in braces: the arguments go on the stack, not in an Array on the heap
+// (a malloc and a lock on the P4, for each HitWall, Bump and Touch of each actor)
+ExpressionValue CallEvent(UObject* Context, EventName name, std::initializer_list<ExpressionValue> args);
+#endif
 
 UFunction* FindEventFunction(UObject* Context, const NameString& name);
 

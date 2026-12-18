@@ -111,7 +111,14 @@ private:
 
 	ULevelInfo* LevelInfo = nullptr;
 	ULevel* Level = nullptr;
-	std::unordered_map<uint32_t, std::list<UActor*>> CollisionActors;
+#ifdef SURREAL_BADGE
+	// Arrays, and buckets that stay when empty: the actors move each tick, and each
+	// std::list node and map node was a malloc (a lock on the P4) when they did
+	using Bucket = Array<UActor*>;
+#else
+	using Bucket = std::list<UActor*>;
+#endif
+	std::unordered_map<uint32_t, Bucket> CollisionActors;
 
 	friend class CollisionTester;
 };

@@ -18,7 +18,7 @@ public:
 	static ivec3 GetRayEndExtents(const vec3& from, const vec3& to) { return CollisionSystem::GetRayEndExtents(from, to); }
 	static ivec3 GetSweepEndExtents(const vec3& from, const vec3& to, const vec3& extents) { return CollisionSystem::GetSweepEndExtents(from, to, extents); }
 
-	const std::list<UActor*>& GetActors(int x, int y, int z) const
+	const CollisionSystem::Bucket& GetActors(int x, int y, int z) const
 	{
 		auto it = Collision->CollisionActors.find(CollisionSystem::GetBucketId(x, y, z));
 		if (it != Collision->CollisionActors.end())
@@ -32,6 +32,6 @@ public:
 
 private:
 	CollisionSystem* Collision = nullptr;
-	inline static std::list<UActor*> emptyList;
+	inline static CollisionSystem::Bucket emptyList;
 	inline static int CheckCounter = 0;
 };
