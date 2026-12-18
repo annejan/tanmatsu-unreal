@@ -12,6 +12,7 @@
 namespace fs = std::filesystem;
 
 class UActor;
+class UProperty;
 class PackageStream;
 class UObject;
 class UClass;
@@ -64,6 +65,11 @@ public:
 	void FreePackages(const std::set<Package*>& dying); // With all their objects. Clears what scripts still have of them
 #ifdef SURREAL_BADGE
 	void FreeDeletedActors(); // Between two frames only
+	void MarkLevelObjects(); // For FreeDeletedActors, at the first frame of a level: what exists now stays until the level ends
+	GCObject* LevelMark = nullptr; // The newest object at that time
+	std::vector<UObject*> OldHolders; // Those of that time that can point to an actor
+	std::map<UClass*, std::vector<UProperty*>> ActorReferences; // The properties that can, for each class
+	const std::vector<UProperty*>& GetActorReferences(UClass* cls);
 #endif
 	Array<UActor*> DeletedActors;
 	std::set<Package*> UnusedPackages(Package* level, Package* entry); // Packages of content that only that level used

@@ -88,7 +88,8 @@ public:
 	}
 
 	static void Collect();
-	static void Free(bool (*dead)(GCObject* obj, void* data), void* data); // Nothing may point to these objects anymore
+	// Nothing may point to these objects anymore. New objects come first in the list: it looks at those before `until`
+	static void Free(bool (*dead)(GCObject* obj, void* data), void* data, GCObject* until = nullptr);
 	static GCStats GetStats();
 	static GCObjectList GetObjects();
 

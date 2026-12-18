@@ -487,6 +487,11 @@ void PackageManager::FreePackages(const std::set<Package*>& dying)
 {
 	for (Package* package : dying)
 		UnloadPackage(package);
+#ifdef SURREAL_BADGE
+	LevelMark = nullptr;
+	OldHolders = std::vector<UObject*>();
+	ActorReferences.clear();
+#endif
 	DeletedActors.erase(std::remove_if(DeletedActors.begin(), DeletedActors.end(), [&](UActor* actor) { return dying.count(actor->package) != 0; }), DeletedActors.end());
 
 	for (GCObject* gcobj : GC::GetObjects())
@@ -520,11 +525,75 @@ void PackageManager::FreePackages(const std::set<Package*>& dying)
 }
 
 #ifdef SURREAL_BADGE
+static bool CanReferToActor(UProperty* prop)
+{
+	if (auto objprop = UObject::TryCast<UObjectProperty>(prop))
+	{
+		if (!objprop->ObjectClass || objprop->ObjectClass->Name == "Object")
+			return true;
+		for (UStruct* cls = objprop->ObjectClass; cls; cls = cls->BaseStruct)
+			if (cls->Name == "Actor")
+				return true;
+		return false;
+	}
+	if (auto structprop = UObject::TryCast<UStructProperty>(prop))
+		return structprop->Struct && std::any_of(structprop->Struct->Properties.begin(), structprop->Struct->Properties.end(), CanReferToActor);
+	if (auto arrayprop = UObject::TryCast<UArrayProperty>(prop))
+		return arrayprop->Inner && CanReferToActor(arrayprop->Inner);
+	return false;
+}
+
+const std::vector<UProperty*>& PackageManager::GetActorReferences(UClass* cls)
+{
+	auto found = ActorReferences.find(cls);
+	if (found == ActorReferences.end())
+	{
+		found = ActorReferences.insert({ cls, {} }).first;
+		for (UProperty* prop : cls->Properties)
+			if (prop->Name != "Class" && CanReferToActor(prop)) // Object's own Class is declared as an Object
+				found->second.push_back(prop);
+	}
+	return found->second;
+}
+
+static void* VTable(GCObject* gcobj) { return *reinterpret_cast<void**>(gcobj); }
+
+void PackageManager::MarkLevelObjects()
+{
+	// All that is not a Package is a UObject. dynamic_cast compares the names of types on the P4: too slow for each object
+	void* packageTable = VTable(engine->LevelPackage);
+	OldHolders.clear();
+	auto holdsActors = [&](UClass* cls) { // Scripts can not set Outer: that of an object from before now is no new actor
+		const std::vector<UProperty*>& props = GetActorReferences(cls);
+		return std::any_of(props.begin(), props.end(), [](UProperty* prop) { return prop->Name != "Outer"; });
+	};
+	for (GCObject* gcobj : GC::GetObjects())
+	{
+		if (!LevelMark)
+			LevelMark = gcobj;
+		if (VTable(gcobj) == packageTable)
+			continue;
+		UObject* obj = static_cast<UObject*>(gcobj);
+		UClass* cls = obj->PropertyData.Class;
+		if (cls && obj->PropertyData.Data)
+		{
+			if (holdsActors(cls))
+				OldHolders.push_back(obj);
+		}
+		else if (obj->DelayLoad) // Gets its properties later
+		{
+			if (!obj->Class || obj->Class->DelayLoad ? UObject::TryCast<UClass>(obj) || (obj->Class && obj->Class->DelayLoad) : holdsActors(obj->Class))
+				OldHolders.push_back(obj);
+		}
+	}
+	OldHolders.shrink_to_fit();
+}
+
 // Each shot, effect and sound of a match is an actor. Like the original engine, this frees the deleted ones now and
-// then, and sets what still points to them to None. Without it a match with five bots grew by 10 MB a minute.
+// then, and sets what still points to them to None. Without it the memory of a match only grows.
 void PackageManager::FreeDeletedActors()
 {
-	if (!Frame::Callstack.empty())
+	if (!Frame::Callstack.empty() || !LevelMark)
 		return;
 
 	const auto start = std::chrono::steady_clock::now();
@@ -543,61 +612,51 @@ void PackageManager::FreeDeletedActors()
 			dead.push_back(actor);
 	}
 	std::sort(dead.begin(), dead.end());
-	auto isDead = [&](const UObject* obj) { return obj >= dead.front() && obj <= dead.back() && std::binary_search(dead.begin(), dead.end(), obj); };
-	if (dead.empty())
-		return;
 
-	// The properties that can point to an actor, for each class
-	std::map<UClass*, std::vector<UProperty*>> references;
-	std::function<bool(UProperty*)> canRefer = [&](UProperty* prop)
-	{
-		if (auto objprop = UObject::TryCast<UObjectProperty>(prop))
-		{
-			if (!objprop->ObjectClass || objprop->ObjectClass->Name == "Object")
-				return true;
-			for (UStruct* cls = objprop->ObjectClass; cls; cls = cls->BaseStruct)
-				if (cls->Name == "Actor")
-					return true;
-			return false;
-		}
-		if (auto structprop = UObject::TryCast<UStructProperty>(prop))
-			return structprop->Struct && std::any_of(structprop->Struct->Properties.begin(), structprop->Struct->Properties.end(), canRefer);
-		if (auto arrayprop = UObject::TryCast<UArrayProperty>(prop))
-			return arrayprop->Inner && canRefer(arrayprop->Inner);
-		return false;
-	};
-
-	auto clear = [&](UObject*& ref) { if (isDead(ref)) ref = nullptr; };
-	auto clearList = [&](Array<UActor*>& list) {
-		auto end = std::remove_if(list.begin(), list.end(), isDead);
-		const bool found = end != list.end();
-		list.erase(end, list.end());
-		return found;
-	};
-	// All that is not a Package is a UObject. dynamic_cast compares the names of types on the P4: too slow for each object
-	auto vtable = [](GCObject* gcobj) { return *reinterpret_cast<void**>(gcobj); };
-	void* packageTable = vtable(engine->LevelPackage);
+	// The objects since the start of the level, and which of the deleted actors are among them. The few others wait for
+	// the end of the level
+	std::vector<UObject*> holders, found;
+	void* packageTable = VTable(engine->LevelPackage);
 	for (GCObject* gcobj : GC::GetObjects())
 	{
-		if (vtable(gcobj) == packageTable)
+		if (gcobj == LevelMark)
+			break;
+		if (VTable(gcobj) == packageTable)
 			continue;
 		UObject* obj = static_cast<UObject*>(gcobj);
-		UClass* cls = obj->PropertyData.Class;
-		if (!cls || !obj->PropertyData.Data)
-			continue;
-		auto found = references.find(cls);
-		if (found == references.end())
-		{
-			found = references.insert({ cls, {} }).first;
-			for (UProperty* prop : cls->Properties)
-				if (canRefer(prop))
-					found->second.push_back(prop);
-		}
-		for (UProperty* prop : found->second)
-			if (prop->DataOffset.DataOffset + prop->ArraySize() <= obj->PropertyData.Size)
-				ForObjects(prop, obj->PropertyData.Ptr(prop), clear);
+		if (std::binary_search(dead.begin(), dead.end(), obj))
+			found.push_back(obj);
+		else if (obj->PropertyData.Class && obj->PropertyData.Data)
+			holders.push_back(obj);
+	}
+	std::sort(found.begin(), found.end());
+	dead.swap(found);
+	if (dead.empty())
+	{
+		DeletedActors.clear();
+		return;
 	}
 
+	auto isDead = [&](const UObject* obj) { return obj >= dead.front() && obj <= dead.back() && std::binary_search(dead.begin(), dead.end(), obj); };
+	auto clear = [&](UObject*& ref) { if (isDead(ref)) ref = nullptr; };
+	auto clearObject = [&](UObject* obj) {
+		if (!obj->PropertyData.Class || !obj->PropertyData.Data)
+			return;
+		for (UProperty* prop : GetActorReferences(obj->PropertyData.Class))
+			if (prop->DataOffset.DataOffset + prop->ArraySize() <= obj->PropertyData.Size)
+				ForObjects(prop, obj->PropertyData.Ptr(prop), clear);
+	};
+	for (UObject* obj : OldHolders)
+		clearObject(obj);
+	for (UObject* obj : holders)
+		clearObject(obj);
+
+	auto clearList = [&](Array<UActor*>& list) {
+		auto end = std::remove_if(list.begin(), list.end(), isDead);
+		const bool any = end != list.end();
+		list.erase(end, list.end());
+		return any;
+	};
 	for (ULevel* level : { engine->Level, engine->EntryLevel })
 	{
 		if (!level)
@@ -615,6 +674,20 @@ void PackageManager::FreeDeletedActors()
 		}
 	}
 
+	if (getenv("BADGE_CHECK_DELETED")) // For a test on the PC: look at every object, the slow way
+	{
+		int missed = 0;
+		for (GCObject* gcobj : GC::GetObjects())
+		{
+			UObject* obj = dynamic_cast<UObject*>(gcobj);
+			if (!obj || isDead(obj))
+				continue;
+			auto check = [&](UObject*& ref) { if (isDead(ref)) { missed++; fprintf(stderr, "MISSED %s points to deleted %s\n", obj->Name.ToString().c_str(), ref->Name.ToString().c_str()); } };
+			ForObjects(obj, check);
+		}
+		fprintf(stderr, "CHECKED deleted actors: %d missed\n", missed);
+	}
+
 	for (UObject* obj : dead)
 	{
 		obj->StateFrame.reset();
@@ -625,8 +698,8 @@ void PackageManager::FreeDeletedActors()
 	{
 		auto& dead = *static_cast<const std::vector<UObject*>*>(data);
 		return std::binary_search(dead.begin(), dead.end(), static_cast<UObject*>(gcobj)); // Only the address counts: a Package is never in the list
-	}, &dead);
-	LogMessage("Freed " + std::to_string(dead.size()) + " deleted actors in " + std::to_string(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start).count()) + " us");
+	}, &dead, LevelMark);
+	LogMessage("Freed " + std::to_string(dead.size()) + " deleted actors in " + std::to_string(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start).count()) + " us, looked at " + std::to_string(OldHolders.size()) + " old and " + std::to_string(holders.size()) + " new objects");
 	DeletedActors.clear();
 }
 #endif

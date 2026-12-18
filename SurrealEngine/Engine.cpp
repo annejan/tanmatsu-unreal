@@ -235,6 +235,8 @@ void Engine::Run()
 		CallEvent(console, EventName::Tick, { ExpressionValue::FloatValue(levelElapsed) });
 
 #ifdef SURREAL_BADGE
+		if (!packages->LevelMark)
+			packages->MarkLevelObjects();
 		static const size_t maxDeleted = getenv("BADGE_DELETED") ? atoi(getenv("BADGE_DELETED")) : 400;
 		if (packages->DeletedActors.size() >= maxDeleted)
 			packages->FreeDeletedActors();

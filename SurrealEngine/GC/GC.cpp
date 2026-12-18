@@ -118,13 +118,15 @@ void GC::Sweep()
 	}
 }
 
-void GC::Free(bool (*dead)(GCObject* obj, void* data), void* data)
+void GC::Free(bool (*dead)(GCObject* obj, void* data), void* data, GCObject* until)
 {
 	// Take them all out of the list first: a destructor may look at another object that goes
 	GCAllocation* freelist = nullptr;
 	GCAllocation** link = &allocations;
 	while (GCAllocation* cur = *link)
 	{
+		if (cur->object() == until)
+			break;
 		if (dead(cur->object(), data))
 		{
 			*link = cur->allocklistNext;
