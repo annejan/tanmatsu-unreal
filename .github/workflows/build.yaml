@@ -1,6 +1,6 @@
 name: Continuous Integration
 
-on: [push, pull_request]
+on: workflow_dispatch # The desktop builds of SurrealEngine: this fork is for the badge only
 
 jobs:
   build:
