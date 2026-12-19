@@ -1,6 +1,6 @@
 # Unreal for Tanmatsu
 
-Unreal (Epic MegaGames, 1998) on
+Unreal (Epic MegaGames, 1998) and Unreal Tournament (1999) on
 [SurrealEngine](https://github.com/dpjudas/SurrealEngine), for the
 [Tanmatsu](https://tanmatsu.cloud) badge (ESP32-P4, no GPU). SurrealEngine is
 a reimplementation of Unreal Engine 1. This port adds a software renderer.
@@ -36,14 +36,17 @@ unreal/
   Textures/
 ```
 
-Unreal Tournament (the Steam GOTY edition, version 436) also starts, from the
-folder `/ut` with the same five folders in it. It is new and less tested than
-Unreal: a match with five bots runs at 6 to 12 frames a second. With both
-games on the card, the app asks which one to start.
+Unreal Tournament (the Steam GOTY edition, version 436) runs from the folder
+`/ut`, with the same five folders in it. It is new in 0.2.0 and less tested
+than Unreal. Practice matches with bots work, and the tournament starts, goes
+on to the next match after a win, and saves its progress. Only the deathmatch
+ladder was tried, with scripts. A match with five bots runs at about 8 to 13
+frames a second, a match against one bot at 14 to 17. With both games on the
+card, the app asks which one to start.
 
 Without game files the app shows where the files go, and a key takes you back to
-the launcher. The game keeps its settings and saved games in `/unreal` too,
-and writes a log there (`log.txt`).
+the launcher. Each game keeps its settings and saved games in its own
+folder. The log is in `/unreal` (`log.txt`).
 
 ## Controls
 
