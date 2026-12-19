@@ -179,6 +179,9 @@ The Steam GOTY edition (436), folder `/sd/ut`. The game picker in `main/main.c` 
   a clean exit. PC: win Oblivion, Stalwart opens, restart, "Player - Matches Won: 1" in the slot, resume. Badge: the same win by script, saved on the card. The test script
   has `N win -`: it ends the match with the player as the winner. `BADGE_KEEP_SETTINGS=1` writes the settings on the PC.
 - Test scripts for UT go in /sd/ut, not /sd/unreal.
+- Release 0.2.0 (revision 2, the code of version 55): the CI binary (tag v0.2.0, 2776544 bytes) on the badge by script:
+  a bot match on DM-Deck16][ at 10 to 15 pictures a second and NyLeve at 19, no script errors, clean exits. It is in AppFS
+  (version 2) and in /sd/apps/com.annejan.unreal. From now on the AppFS version of test builds is 2, as the card's revision.
 - SurrealEngine's own desktop CI on the branch `surrealengine` starts by hand only (the user's decision, 2026-12-18).
 
 ## Badge results (2026-12-17, DmDeathFan, 400x240, nobody at the badge)
