@@ -129,6 +129,9 @@ public:
 	void SetPause(bool value);
 
 	UZoneInfo* GetZoneActor(int zoneIndex);
+#ifdef SURREAL_BADGE
+	bool SaveSettingsSoon = false; // A script changed the settings of a class, or there is a new map
+#endif
 
 	std::string ParseClassName(std::string className);
 

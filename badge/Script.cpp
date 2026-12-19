@@ -8,6 +8,7 @@
 #include "Packages/Engine/Actors/Brush/UMover.h"
 #include "Packages/Engine/Actors/Info/ULevelInfo.h"
 #include "Packages/Engine/Actors/Info/UGameInfo.h"
+#include "Packages/Engine/Actors/Info/UPlayerReplicationInfo.h"
 #include "Packages/Engine/Actors/Inventory/UWeapon.h"
 #include "Packages/Engine/Actors/NavigationPoint/UTeleporter.h"
 #include "Packages/Engine/Actors/Pawn/UPlayerPawn.h"
@@ -76,6 +77,16 @@ static void Lift(int number)
 	CallEvent(m, "Trigger", { ExpressionValue::ObjectValue(player), ExpressionValue::ObjectValue(player) });
 }
 
+// Ends a match, with the player as the winner: what comes after it (a ladder's next step) takes too long to play for
+static void Win()
+{
+	UPlayerPawn* player = engine->viewport->Actor();
+	if (!player || !player->PlayerReplicationInfo()) return;
+	player->PlayerReplicationInfo()->Score() = 100.0f;
+	CallEvent(engine->GameInfo, "EndGame", { ExpressionValue::StringValue("fraglimit") });
+	Print("WIN");
+}
+
 // Through the first exit to a level where the player has not been
 static void Exit()
 {
@@ -128,6 +139,7 @@ void BadgeScript::Run(int frame)
 		}
 		else if (s.What == "shot") Shot = s.Key;
 		else if (s.What == "quit") engine->quit = true;
+		else if (s.What == "win") Win();
 		else if (s.What == "mouse") BadgeInput::Mouse(s.X, s.Y);
 		else if (s.What == "type") for (char c : s.Key) BadgeInput::Type(c);
 		else if (const int key = BadgeInput::KeyByName(s.Key.c_str()); key < 0) Print("KEYS: no key %s", s.Key.c_str());

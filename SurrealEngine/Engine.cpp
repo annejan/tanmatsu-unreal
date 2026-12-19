@@ -287,6 +287,16 @@ void Engine::Run()
 			quit = true;
 #endif
 
+#ifdef SURREAL_BADGE
+		// A tournament keeps its progress in the settings, and a badge goes off without a word
+		if (SaveSettingsSoon && BadgeKeepSettings())
+		{
+			try { packages->SaveAllIniFiles(); }
+			catch (const std::exception& e) { LogMessage("Saving error: " + std::string(e.what())); }
+		}
+		SaveSettingsSoon = false;
+#endif
+
 		// Save the game if there is a request for it
 		if (SaveGameInfo.SaveGameSlot != DONT_SAVE_GAME)
 		{
@@ -802,6 +812,9 @@ void Engine::LoadMap(UnrealURL url, std::map<std::string, std::string> travelInf
 	render->Device->Flush(false); // Drawing goes on during the tick, with the textures of the old map
 #endif
 	UnloadMap();
+#ifdef SURREAL_BADGE
+	SaveSettingsSoon = true;
+#endif
 
 	// Load map objects
 
@@ -1050,7 +1063,9 @@ void Engine::SaveGameToSlot(int32_t slotNum, const std::string& saveDescription)
 
 std::map<std::string, std::string> Engine::CreateTravelInfo(bool transferItems)
 {
-	auto travelInfo = Level->TravelInfo;
+	// Not on top of what came into this level: a player that was renamed since ("Player" is "Player1" in a match) would
+	// find the old entry again
+	std::map<std::string, std::string> travelInfo;
 	for (UActor* actor : Level->Actors)
 	{
 		UPlayerPawn* pawn = UObject::TryCast<UPlayerPawn>(actor);
@@ -1130,6 +1145,8 @@ void Engine::LoginPlayer()
 			playerName = packages->GetIniValue("system", "URL", "Name");
 
 		auto it = travelInfo.find(playerName);
+		if (it == travelInfo.end() && travelInfo.size() == 1) // The only player, under another name
+			it = travelInfo.begin();
 		if (!playerName.empty() && it != travelInfo.end())
 		{
 			acceptedObjects = ActorTravelInfo::Accept(pawn, it->second);

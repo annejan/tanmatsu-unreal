@@ -1508,6 +1508,9 @@ void NObject::StartsWith_U227(const std::string& Str, const std::string& SubStr,
 void NObject::StaticSaveConfig(UObject* Class)
 {
 	Class->SaveConfig();
+#ifdef SURREAL_BADGE
+	engine->SaveSettingsSoon = true;
+#endif
 }
 
 void NObject::StringToName_U227(const std::string& S, std::optional<bool> bFind, NameString& ReturnValue)
