@@ -171,6 +171,14 @@ The Steam GOTY edition (436), folder `/sd/ut`. The game picker in `main/main.c` 
   ladder's `LadderInventory` was dropped (an absolute travel with items), and its class references travelled as empty
   objects; they travel by name now. PC test: the menus by mouse into DM-Tutorial and DM-Oblivion, address sanitizer clean.
   A test that opens a map directly does not see any of this: go through the menus.
+- Badge, version 54: menus, character, DM-Oblivion by script: 14 to 17 pictures a second, clean exit. Three rounds of the
+  intro (it reloads its map after each flight): the same memory after each reload, least PSRAM 0.85 MB.
+- Version 55: the ladder keeps its progress. UT renames "Player" to "Player1" in a match; the travel data went out under the
+  new name and was looked up under the old one, where the data of the map before still stood. The settings (the tournament's
+  saved games are in SE-User.ini) now go to the card when a script saves a class's settings and at each new map, not only at
+  a clean exit. PC: win Oblivion, Stalwart opens, restart, "Player - Matches Won: 1" in the slot, resume. The test script
+  has `N win -`: it ends the match with the player as the winner. `BADGE_KEEP_SETTINGS=1` writes the settings on the PC.
+- Test scripts for UT go in /sd/ut, not /sd/unreal.
 - SurrealEngine's own desktop CI on the branch `surrealengine` starts by hand only (the user's decision, 2026-12-18).
 
 ## Badge results (2026-12-17, DmDeathFan, 400x240, nobody at the badge)
